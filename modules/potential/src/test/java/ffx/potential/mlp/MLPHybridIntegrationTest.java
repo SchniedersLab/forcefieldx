@@ -288,7 +288,7 @@ public class MLPHybridIntegrationTest extends PotentialTest {
       double initialIsolatedEnergy = periodicHybrid.getMlpForce()
           .energyAndGradient(coordinates, new double[coordinates.length]);
       assertEquals(modelName + " isolated MLP energy must not depend on parent cell",
-          isolatedMlpEnergy, initialIsolatedEnergy, 1.0e-5);
+          isolatedMlpEnergy, initialIsolatedEnergy, TOLERANCE);
       Crystal replacement = new Crystal(40.0, 40.0, 42.0, 90.0, 90.0, 120.0, "H3c");
       periodicHybrid.setCrystal(replacement, false);
       assertNull(modelName + " must remain isolated after parent-cell replacement",
@@ -297,14 +297,14 @@ public class MLPHybridIntegrationTest extends PotentialTest {
       double replacedCellMlpEnergy = periodicHybrid.getMlpForce()
           .energyAndGradient(coordinates, new double[coordinates.length]);
       assertEquals(modelName + " isolated MLP energy after parent-cell replacement",
-          initialIsolatedEnergy, replacedCellMlpEnergy, 1.0e-5);
+          initialIsolatedEnergy, replacedCellMlpEnergy, TOLERANCE);
 
       assertTrue("The replacement cell should accept an in-place mutation",
           replacement.changeUnitCellParameters(41.0, 41.0, 43.0, 90.0, 90.0, 120.0));
       double mutatedCellMlpEnergy = periodicHybrid.getMlpForce()
           .energyAndGradient(coordinates, new double[coordinates.length]);
       assertEquals(modelName + " isolated MLP energy after parent-cell mutation",
-          initialIsolatedEnergy, mutatedCellMlpEnergy, 1.0e-5);
+          initialIsolatedEnergy, mutatedCellMlpEnergy, TOLERANCE);
     } finally {
       destroy(periodicClassical);
       destroy(vacuumClassical);
