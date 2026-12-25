@@ -1,4 +1,4 @@
-// ******************************************************************************
+//******************************************************************************
 //
 // Title:       Force Field X.
 // Description: Force Field X - Software for Molecular Biophysics.
@@ -19,7 +19,7 @@
 // Force Field X; if not, write to the Free Software Foundation, Inc., 59 Temple
 // Place, Suite 330, Boston, MA 02111-1307 USA
 //
-// Linking this library statically or dynamically with/**/ other modules is making a
+// Linking this library statically or dynamically with other modules is making a
 // combined work based on this library. Thus, the terms and conditions of the
 // GNU General Public License cover the whole combination.
 //
@@ -34,7 +34,7 @@
 // you are not obligated to do so. If you do not wish to do so, delete this
 // exception statement from your version.
 //
-// ******************************************************************************
+//******************************************************************************
 package ffx.potential.parsers;
 
 import ffx.potential.MolecularAssembly;

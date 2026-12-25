@@ -350,7 +350,6 @@ public class HistogramData {
    */
   public double lambdaVariance = pow(2.0 * DEFAULT_LAMBDA_BIN_WIDTH, 2);
 
-
   /**
    * The maximum value of the last dUdL bin.
    * <p>
