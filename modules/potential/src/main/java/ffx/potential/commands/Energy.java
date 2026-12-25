@@ -63,7 +63,9 @@ import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.logging.Level;
 
@@ -138,6 +140,9 @@ public class Energy extends PotentialCommand {
   private List<String> filenames = null;
 
   public double energy = 0.0;
+
+  /** Set once an energy has been computed, so that {@link #getResults()} never reports the initial 0.0. */
+  private boolean energyComputed = false;
   public ForceFieldEnergy forceFieldEnergy = null;
   private AssemblyState assemblyState = null;
 
@@ -211,6 +216,7 @@ public class Energy extends PotentialCommand {
       double[] g = new double[nVars];
       int nAts = nVars / 3;
       energy = potential.energyAndGradient(x, g, true);
+      energyComputed = true;
       logger.info(format("    Atom       X, Y and Z Gradient Components (kcal/mol/A)"));
       for (int i = 0; i < nAts; i++) {
         int i3 = 3 * i;
@@ -218,6 +224,7 @@ public class Energy extends PotentialCommand {
       }
     } else {
       energy = potential.energy(x, true);
+      energyComputed = true;
     }
 
     if (moments) {
@@ -275,8 +282,10 @@ public class Energy extends PotentialCommand {
             }
           }
           energy = forceFieldEnergy.energy(x, true);
+          energyComputed = true;
         } else {
           energy = forceFieldEnergy.energy(x, false);
+          energyComputed = true;
           logger.info(format(" Snapshot %4d: %16.8f (kcal/mol)", index, energy));
         }
 
@@ -446,6 +455,27 @@ public class Energy extends PotentialCommand {
 
   public double getEnergy() {
     return energy;
+  }
+
+  /**
+   * The result of the last run: {@code "Energy (kcal/mol)"} mapped to the potential energy as a
+   * {@code Double}, and {@code "Molecules"}, the number of molecules in the system as an {@code Integer}
+   * (for example, to normalize a crystal energy by the number of molecules in the cell). For a
+   * multi-snapshot (ARC) input this is the energy of the last snapshot evaluated.
+   *
+   * @return The results, or an empty map if no energy was computed.
+   */
+  @Override
+  public Map<String, Object> getResults() {
+    if (!energyComputed) {
+      return Collections.emptyMap();
+    }
+    Map<String, Object> results = new LinkedHashMap<>();
+    results.put("Energy (kcal/mol)", energy);
+    if (activeAssembly != null) {
+      results.put("Molecules", activeAssembly.getNumberOfMolecules());
+    }
+    return results;
   }
 
   private static class StateContainer implements Comparable<StateContainer> {

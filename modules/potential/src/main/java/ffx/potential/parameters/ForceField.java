@@ -126,6 +126,13 @@ public class ForceField {
   public ForceField(CompositeConfiguration properties) {
     this.properties = properties;
 
+    String alchemicalAtoms = properties.getString("alchemical-atoms", "");
+    if (alchemicalAtoms != null && !alchemicalAtoms.isBlank()
+        && !alchemicalAtoms.trim().equalsIgnoreCase("NONE")) {
+      properties.setProperty("lambdaterm", true);
+      logger.info(" Enabling lambda-dependent energy terms for the alchemical-atoms property.");
+    }
+
     /*
      Each force field "type" implements the "Comparator<String>" interface
      so that passing an "empty" instance of the "type" to its TreeMap

@@ -50,8 +50,10 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -146,6 +148,21 @@ public abstract class FFXCommand {
     } else {
       color = Ansi.OFF;
     }
+  }
+
+  /**
+   * The results of the most recent run, for callers that collect them (for example, ForEachFile writes
+   * them to a CSV file). A result is a named value such as {@code "Energy (kcal/mol)"} mapped to a
+   * {@code Double}. Names should include units where relevant, and values should be simple types
+   * (numbers, strings or booleans).
+   * <p>
+   * Commands opt in by overriding this method; the default is no results.
+   *
+   * @return An ordered map of result names to values; empty if the command has no results or produced
+   *         none on its last run.
+   */
+  public Map<String, Object> getResults() {
+    return Collections.emptyMap();
   }
 
   /**

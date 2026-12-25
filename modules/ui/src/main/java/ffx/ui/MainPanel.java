@@ -1995,7 +1995,7 @@ public final class MainPanel extends JPanel implements ActionListener, ChangeLis
         }
       }
       if (saveFile != null) {
-        SystemFilter filter = new XYZFilter(saveFile, system, null, null);
+        SystemFilter filter = new XYZFilter(saveFile, system, system.getForceField(), system.getProperties());
         if (filter.writeFile(saveFile, false)) {
           // Refresh Panels with the new System name
           hierarchy.setActive(system);

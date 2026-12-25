@@ -94,9 +94,55 @@ public class AlchemicalOptions {
    * @param alchemicalResidues Alchemical residues selection string.
    */
   public static void setAlchemicalAtoms(MolecularAssembly assembly, String alchemicalAtoms, String alchemicalResidues) {
-    actOnAtoms(assembly, alchemicalAtoms, Atom::setApplyLambda, "Alchemical");
+    setAlchemicalAtoms(assembly, alchemicalAtoms, alchemicalResidues, "--ac");
+  }
+
+  /**
+   * Sets alchemical atoms, using the topology's property when no command-line selection was supplied.
+   *
+   * @param assembly Molecular assembly to select atoms from.
+   * @param alchemicalAtoms Command-line alchemical atom selection.
+   * @param alchemicalResidues Alchemical residue selection.
+   * @param optionName Command-line option that takes precedence over the property.
+   */
+  public static void setAlchemicalAtoms(MolecularAssembly assembly, String alchemicalAtoms,
+                                        String alchemicalResidues, String optionName) {
+    String selection = resolveAlchemicalAtoms(assembly, alchemicalAtoms, optionName);
+    actOnAtoms(assembly, selection, Atom::setApplyLambda, "Alchemical");
     // todo - doing both won't work - sets all atoms to false for subset - could remove that ?
     actOnResidueAtoms(assembly, alchemicalResidues, Atom::setApplyLambda, "Alchemical");
+  }
+
+  /**
+   * Resolve a command-line selection against the topology-specific alchemical-atoms property.
+   *
+   * @param assembly Molecular assembly supplying the property.
+   * @param commandLineSelection Selection from an option such as --ac or --ac2.
+   * @param optionName Name of the command-line option for diagnostics.
+   * @return The command-line selection when provided, otherwise the topology property or an empty string.
+   */
+  static String resolveAlchemicalAtoms(MolecularAssembly assembly, String commandLineSelection,
+                                       String optionName) {
+    var forceField = assembly.getForceField();
+    boolean propertyPresent = forceField != null && forceField.hasProperty("alchemical-atoms");
+    String propertySelection = propertyPresent
+        ? forceField.getString("alchemical-atoms", "") : "";
+    if (commandLineSelection != null && !commandLineSelection.isBlank()) {
+      if (propertyPresent) {
+        logger.info(format(
+            " Ignoring alchemical-atoms property because command-line option %s was specified.",
+            optionName));
+      }
+      logger.info(format(" Using command-line alchemical selection for %s: %s", optionName,
+          commandLineSelection));
+      return commandLineSelection;
+    }
+    if (propertyPresent) {
+      logger.info(format(" Using alchemical-atoms property for %s: %s", optionName,
+          propertySelection));
+      return propertySelection;
+    }
+    return commandLineSelection;
   }
 
   /**
@@ -209,7 +255,7 @@ public class AlchemicalOptions {
    * @param topology a {@link ffx.potential.MolecularAssembly} object.
    */
   public void setFirstSystemAlchemistry(MolecularAssembly topology) {
-    setAlchemicalAtoms(topology, getAlchemicalAtoms(), getAlchemicalResidues());
+    setAlchemicalAtoms(topology, getAlchemicalAtoms(), getAlchemicalResidues(), "--ac");
   }
 
   /**

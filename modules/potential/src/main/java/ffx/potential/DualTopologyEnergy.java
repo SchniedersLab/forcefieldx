@@ -83,6 +83,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
    * Logger for the DualTopologyEnergy class.
    */
   private static final Logger logger = Logger.getLogger(DualTopologyEnergy.class.getName());
+  private static final String SHARED_COORDINATES_PROPERTY = "alchemical-shared-coordinates";
   /**
    * Shared atoms between topologies 1 and 2.
    */
@@ -244,6 +245,10 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
    */
   private final boolean useFirstSystemBondedEnergy;
   /**
+   * Share coordinates for all corresponding atoms; alchemical flags still control energy evaluation.
+   */
+  private final boolean sharedCoordinates;
+  /**
    * End-state restraint energy of topology 1 (kcal/mol).
    */
   private double restraintEnergy1 = 0;
@@ -368,9 +373,17 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     Atom[] atoms2 = topology2.getAtomArray();
 
     ForceField forceField1 = topology1.getForceField();
-    doValenceRestraint1 = forceField1.getBoolean("LAMBDA_VALENCE_RESTRAINTS", true);
     ForceField forceField2 = topology2.getForceField();
-    doValenceRestraint2 = forceField2.getBoolean("LAMBDA_VALENCE_RESTRAINTS", true);
+    sharedCoordinates = isSharedCoordinatesRequested(topology1, topology2);
+    if (sharedCoordinates) {
+      validateSharedCoordinateTopologies(atoms1, atoms2);
+      logger.info(" All corresponding atoms will share coordinates between topologies;"
+          + " matching alchemical selections retain their energy scaling.");
+    }
+    doValenceRestraint1 = !sharedCoordinates
+        && forceField1.getBoolean("LAMBDA_VALENCE_RESTRAINTS", true);
+    doValenceRestraint2 = !sharedCoordinates
+        && forceField2.getBoolean("LAMBDA_VALENCE_RESTRAINTS", true);
 
     useFirstSystemBondedEnergy = forceField2.getBoolean("USE_FIRST_SYSTEM_BONDED_ENERGY", false);
 
@@ -382,7 +395,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     for (Atom a1 : atoms1) {
       if (a1.isActive()) {
         activeCount1++;
-        if (!a1.applyLambda()) {
+        if (!hasIndependentCoordinates(a1)) {
           shared1++;
         }
       }
@@ -390,7 +403,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     for (Atom a2 : atoms2) {
       if (a2.isActive()) {
         activeCount2++;
-        if (!a2.applyLambda()) {
+        if (!hasIndependentCoordinates(a2)) {
           shared2++;
         }
       }
@@ -419,14 +432,14 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     int nAlchemical2 = 0;
     int nShared2 = 0;
     for (Atom a : atoms1) {
-      if (a.applyLambda()) {
+      if (hasIndependentCoordinates(a)) {
         nAlchemical1++;
       } else {
         nShared1++;
       }
     }
     for (Atom a : atoms2) {
-      if (a.applyLambda()) {
+      if (hasIndependentCoordinates(a)) {
         nAlchemical2++;
       } else {
         nShared2++;
@@ -446,7 +459,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     system1AtomIndex = new int[atoms1.length];
     for (Atom a : atoms1) {
       a.setTopologyIndex(0);
-      if (a.applyLambda()) {
+      if (hasIndependentCoordinates(a)) {
         system1AtomIndex[index1] = indexAlchemical;
         a.setTopologyAtomIndex(indexAlchemical);
         dualTopologyAtoms[indexAlchemical] = a;
@@ -466,7 +479,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     system2AtomIndex = new int[atoms2.length];
     for (Atom a : atoms2) {
       a.setTopologyIndex(1);
-      if (a.applyLambda()) {
+      if (hasIndependentCoordinates(a)) {
         system2AtomIndex[index2] = indexAlchemical;
         a.setTopologyAtomIndex(indexAlchemical);
         dualTopologyAtoms[indexAlchemical] = a;
@@ -486,7 +499,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     for (Atom a1 : atoms1) {
       if (a1.isActive()) {
         activeAtoms1[index] = a1;
-        if (a1.applyLambda()) {
+        if (hasIndependentCoordinates(a1)) {
           // This atom is softcore with independent coordinates.
           sharedAtoms1[index] = false;
         }
@@ -497,7 +510,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     for (Atom a2 : atoms2) {
       if (a2.isActive()) {
         activeAtoms2[index] = a2;
-        if (a2.applyLambda()) {
+        if (hasIndependentCoordinates(a2)) {
           // This atom is softcore with independent coordinates.
           sharedAtoms2[index] = false;
         }
@@ -590,21 +603,76 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     int i2 = 0;
     // Not true if mapping atoms via symmetry operator.
     if (!useSymOp) {
-      for (int i = 0; i < nShared; i++) {
-        Atom a1 = atoms1[i1++];
-        while (a1.applyLambda()) {
-          a1 = atoms1[i1++];
+      if (sharedCoordinates) {
+        for (int i = 0; i < atoms1.length; i++) {
+          if (atoms1[i].isActive()) {
+            reconcileAtoms(atoms1[i], atoms2[i], Level.INFO);
+          }
         }
-        Atom a2 = atoms2[i2++];
-        while (a2.applyLambda()) {
-          a2 = atoms2[i2++];
+      } else {
+        for (int i = 0; i < nShared; i++) {
+          Atom a1 = atoms1[i1++];
+          while (hasIndependentCoordinates(a1)) {
+            a1 = atoms1[i1++];
+          }
+          Atom a2 = atoms2[i2++];
+          while (hasIndependentCoordinates(a2)) {
+            a2 = atoms2[i2++];
+          }
+          assert (a1.getX() == a2.getX());
+          assert (a1.getY() == a2.getY());
+          assert (a1.getZ() == a2.getZ());
+          reconcileAtoms(a1, a2, Level.INFO);
         }
-        assert (a1.getX() == a2.getX());
-        assert (a1.getY() == a2.getY());
-        assert (a1.getZ() == a2.getZ());
-        reconcileAtoms(a1, a2, Level.INFO);
       }
     }
+  }
+
+  /**
+   * Returns whether shared coordinates were requested by either topology.
+   *
+   * @param topology1 First topology.
+   * @param topology2 Second topology.
+   * @return True if shared alchemical coordinates are enabled.
+   */
+  protected static boolean isSharedCoordinatesRequested(MolecularAssembly topology1,
+                                                        MolecularAssembly topology2) {
+    return topology1.getForceField().getBoolean(SHARED_COORDINATES_PROPERTY, false)
+        || topology2.getForceField().getBoolean(SHARED_COORDINATES_PROPERTY, false);
+  }
+
+  private static void validateSharedCoordinateTopologies(Atom[] atoms1, Atom[] atoms2) {
+    if (atoms1.length != atoms2.length) {
+      throw new IllegalArgumentException(format(
+          " Shared alchemical coordinates require equal atom counts; topology 1 has %d atoms and topology 2 has %d.",
+          atoms1.length, atoms2.length));
+    }
+    for (int i = 0; i < atoms1.length; i++) {
+      Atom atom1 = atoms1[i];
+      Atom atom2 = atoms2[i];
+      boolean alchemical1 = atom1.applyLambda();
+      boolean alchemical2 = atom2.applyLambda();
+      if (alchemical1 != alchemical2) {
+        throw new IllegalArgumentException(format(
+            " Shared-coordinate mode requires matching alchemical selections; atom %d has applyLambda=%b in topology 1 and applyLambda=%b in topology 2.",
+            i + 1, alchemical1, alchemical2));
+      }
+      if (atom1.isActive() != atom2.isActive()) {
+        throw new IllegalArgumentException(format(
+            " Shared alchemical coordinates require matching active selections; atom %d is active in only one topology.",
+            i + 1));
+      }
+      if (atom1.getAtomicNumber() != atom2.getAtomicNumber()
+          || Math.abs(atom1.getMass() - atom2.getMass()) > 1.0e-6) {
+        throw new IllegalArgumentException(format(
+            " Shared alchemical coordinates require matching indexed elements and masses; atom %d differs between topologies.",
+            i + 1));
+      }
+    }
+  }
+
+  private boolean hasIndependentCoordinates(Atom atom) {
+    return atom.applyLambda() && !sharedCoordinates;
   }
 
   /**
@@ -620,38 +688,47 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
                                                  MolecularAssembly molecularAssembly2,
                                                  UnivariateSwitchingFunction switchFunction) {
     ForceField forceField = molecularAssembly1.getForceField();
-    String platformString = toEnumForm(forceField.getString("PLATFORM-DT", "FFX"));
+    String platformString = toEnumForm(forceField.getString("PLATFORM_DT", "FFX"));
+    if (isSharedCoordinatesRequested(molecularAssembly1, molecularAssembly2)
+        && platformString.startsWith("OMM")) {
+      String message = " alchemical-shared-coordinates is not supported by OpenMM dual-topology energy.";
+      logger.severe(message);
+      throw new IllegalArgumentException(message);
+    }
+
+    Platform platform;
     try {
-      Platform platform = Platform.valueOf(platformString);
-      switch (platform) {
-        case OMM, OMM_REF, OMM_CUDA, OMM_OPENCL:
-          String backend = System.getProperty("ffx.openmm.backend",
-              forceField.getString("OPENMM_BACKEND", "jna")).trim().toLowerCase();
-          if ("ffm".equals(backend)) {
-            try {
-              logger.info(format(" Initializing OpenMM FFM backend for %s", platform));
-              return new ffx.potential.ommffm.OpenMMDualTopologyEnergy(molecularAssembly1,
-                  molecularAssembly2, switchFunction, platform);
-            } catch (Exception ex) {
-              logger.warning(format(" Exception creating FFM OpenMMDualTopologyEnergy: %s", ex));
-              return new DualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction);
-            }
-          }
-          try {
-            return new OpenMMDualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction, platform);
-          } catch (Exception ex) {
-            logger.warning(format(" Exception creating OpenMMDualTopologyEnergy: %s", ex));
-            return new DualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction);
-          }
-        case OMM_CPU:
-          logger.warning(format(" Platform %s not supported; defaulting to FFX", platform));
-        default:
-          return new DualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction);
-      }
+      platform = Platform.valueOf(platformString);
     } catch (IllegalArgumentException | NullPointerException ex) {
       logger.warning(
           format(" String %s did not match a known energy implementation", platformString));
-      return new DualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction);
+      platform = Platform.FFX;
+    }
+
+    switch (platform) {
+      case OMM, OMM_REF, OMM_CUDA, OMM_OPENCL:
+        String backend = System.getProperty("ffx.openmm.backend",
+            forceField.getString("OPENMM_BACKEND", "jna")).trim().toLowerCase();
+        if ("ffm".equals(backend)) {
+          try {
+            logger.info(format(" Initializing OpenMM FFM backend for %s", platform));
+            return new ffx.potential.ommffm.OpenMMDualTopologyEnergy(molecularAssembly1,
+                molecularAssembly2, switchFunction, platform);
+          } catch (Exception ex) {
+            logger.warning(format(" Exception creating FFM OpenMMDualTopologyEnergy: %s", ex));
+            return new DualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction);
+          }
+        }
+        try {
+          return new OpenMMDualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction, platform);
+        } catch (Exception ex) {
+          logger.warning(format(" Exception creating OpenMMDualTopologyEnergy: %s", ex));
+          return new DualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction);
+        }
+      case OMM_CPU:
+        logger.warning(format(" Platform %s not supported; defaulting to FFX", platform));
+      default:
+        return new DualTopologyEnergy(molecularAssembly1, molecularAssembly2, switchFunction);
     }
   }
 

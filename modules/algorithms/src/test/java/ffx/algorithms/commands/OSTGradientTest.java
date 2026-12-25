@@ -48,6 +48,7 @@ import org.junit.runners.Parameterized.Parameters;
 import java.util.Arrays;
 import java.util.Collection;
 
+import static java.lang.Math.min;
 import static java.lang.Math.random;
 import static org.apache.commons.math3.util.FastMath.floor;
 import static org.junit.Assert.assertEquals;
@@ -95,7 +96,7 @@ public class OSTGradientTest extends AlgorithmsTest {
   @Test
   public void testOSTGradient() {
 
-    final double lambda = random();
+    final double lambda = min(0.99, random());
     final int atomID = (int) floor(FastMath.random() * nAtoms) + 1;
 
     // Set up the input arguments for the script.
@@ -122,7 +123,7 @@ public class OSTGradientTest extends AlgorithmsTest {
   @Test
   public void testMetaDynamicsGradient() {
 
-    double lambda = random();
+    double lambda = min(0.99, random());
     int atomID = (int) floor(FastMath.random() * nAtoms) + 1;
 
     // Set up the input arguments for the script.

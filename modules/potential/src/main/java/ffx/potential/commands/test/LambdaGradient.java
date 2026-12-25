@@ -129,6 +129,7 @@ public class LambdaGradient extends PotentialCommand {
   public int ndEdXdLFailures = 0;
   public double e0 = 0.0;
   public double e1 = 0.0;
+  public int numberOfVariables = 0;
 
   /**
    * LambdaGradient Constructor
@@ -221,6 +222,7 @@ public class LambdaGradient extends PotentialCommand {
 
     // Reset the number of variables for the case of dual topology.
     int n = potential.getNumberOfVariables();
+    numberOfVariables = n;
     double[] x = new double[n];
     double[] gradient = new double[n];
     double[] lambdaGrad = new double[n];

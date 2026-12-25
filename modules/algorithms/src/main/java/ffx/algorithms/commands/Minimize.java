@@ -60,7 +60,9 @@ import picocli.CommandLine.Parameters;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static java.lang.String.format;
 
@@ -187,7 +189,6 @@ public class Minimize extends AlgorithmsCommand {
     minimize.minimize(minimizeOptions.getNBFGS(), minimizeOptions.getEps(), minimizeOptions.getIterations());
 
     potential.getCoordinates(x);
-    activeAssembly = systemFilter.getActiveMolecularSystem();
     updateTitle(potential.energy(x, true));
     if (topologies.length > 1) {
       // Handle Multiple Topology Cases.
@@ -225,15 +226,12 @@ public class Minimize extends AlgorithmsCommand {
       SystemFilter writeFilter;
       if (ext.toUpperCase().contains("XYZ")) {
         saveFile = new File(dirName + fileName + ".xyz");
-        writeFilter = new XYZFilter(saveFile, activeAssembly, activeAssembly.getForceField(),
-            activeAssembly.getProperties());
         algorithmFunctions.saveAsXYZ(activeAssembly, saveFile);
+        writeFilter = algorithmFunctions.getFilter();
       } else if (ext.toUpperCase().contains("ARC")) {
         saveFile = new File(dirName + fileName + ".arc");
-        saveFile = algorithmFunctions.versionFile(saveFile);
-        writeFilter = new XYZFilter(saveFile, activeAssembly, activeAssembly.getForceField(),
-            activeAssembly.getProperties());
         algorithmFunctions.saveAsXYZ(activeAssembly, saveFile);
+        writeFilter = algorithmFunctions.getFilter();
       } else {
         saveFile = new File(dirName + fileName + ".pdb");
         saveFile = algorithmFunctions.versionFile(saveFile);
@@ -252,12 +250,11 @@ public class Minimize extends AlgorithmsCommand {
           Crystal crystal = activeAssembly.getCrystal();
           ForceFieldEnergy forceFieldEnergy = activeAssembly.getPotentialEnergy();
           forceFieldEnergy.setCrystal(crystal);
-          if (systemFilter instanceof PDBFilter) {
+          if (systemFilter instanceof PDBFilter pdbFilter) {
             FileUtils.append(saveFile, "ENDMDL\n");
             minimize.minimize(minimizeOptions.getEps(), minimizeOptions.getIterations());
-            PDBFilter pdbFilter = (PDBFilter) systemFilter;
             pdbFilter.writeFile(saveFile, true, false, false);
-          } else if (systemFilter instanceof XYZFilter) {
+          } else {
             minimize.minimize(minimizeOptions.getEps(), minimizeOptions.getIterations());
             writeFilter.writeFile(saveFile, true);
           }
@@ -319,6 +316,31 @@ public class Minimize extends AlgorithmsCommand {
       return minimize.getEnergy();
     }
     return Double.NaN;
+  }
+
+  /**
+   * The results of the last run, for collection by commands such as ForEachFile: the final energy
+   * ({@code "Energy (kcal/mol)"}, the same name {@code Energy} uses), the final RMS gradient
+   * ({@code "RMS Gradient (kcal/mol/A)"}) and the number of iterations of the last minimization
+   * ({@code "Iterations"}), the latter two to judge convergence, and the number of molecules in the system
+   * ({@code "Molecules"}, for normalizing energies per molecule). For multi-snapshot input these are for
+   * the last snapshot minimized; for multiple topologies the molecule count is that of the first.
+   *
+   * @return The results, or an empty map if minimization was not run.
+   */
+  @Override
+  public Map<String, Object> getResults() {
+    if (minimize == null) {
+      return Collections.emptyMap();
+    }
+    Map<String, Object> results = new LinkedHashMap<>();
+    results.put("Energy (kcal/mol)", minimize.getEnergy());
+    results.put("RMS Gradient (kcal/mol/A)", minimize.getRMSGradient());
+    results.put("Iterations", minimize.getIterations());
+    if (topologies != null && topologies.length > 0 && topologies[0] != null) {
+      results.put("Molecules", topologies[0].getNumberOfMolecules());
+    }
+    return results;
   }
 
   /**

@@ -418,6 +418,19 @@ public class ProgressiveAlignmentOfCrystals {
    */
   private double printSym;
   /**
+   * Expand each best-fit mapping to the corresponding unit-cell symmetry mates.
+   */
+  private boolean expandMateMapping;
+  /**
+   * Replicate vectors associated with the first and second input polymorphs.
+   */
+  private int[] mappingReplicates1 = {1, 1, 1};
+  private int[] mappingReplicates2 = {1, 1, 1};
+  private final List<MappingRecord> mappingRecordsA = new ArrayList<>();
+  private final List<MappingRecord> mappingRecordsB = new ArrayList<>();
+  private boolean collectMappedAtomDistances;
+  private final List<MappedAtomPair> mappedAtomPairs = new ArrayList<>();
+  /**
    * String builder to attempt to off load work from logger.
    */
   private final StringBuilder stringBuilder = new StringBuilder();
@@ -534,6 +547,72 @@ public class ProgressiveAlignmentOfCrystals {
   }
 
   /**
+   * Enable emission of mappings for corresponding unit-cell symmetry mates.
+   *
+   * @param expandMateMapping Whether to expand the mappings.
+   */
+  public void setExpandMateMapping(boolean expandMateMapping) {
+    this.expandMateMapping = expandMateMapping;
+  }
+
+  /**
+   * Collect winning-fit Cartesian distances for the expanded atom pairs.
+   *
+   * @param collectMappedAtomDistances Whether to collect mapped atom-pair distances.
+   */
+  public void setCollectMappedAtomDistances(boolean collectMappedAtomDistances) {
+    this.collectMappedAtomDistances = collectMappedAtomDistances;
+  }
+
+  /**
+   * Configure mapping-only replicate vectors for the two input polymorphs.
+   *
+   * @param replicates1 Replicate dimensions for the first input polymorph.
+   * @param replicates2 Replicate dimensions for the second input polymorph.
+   */
+  public void setMappingReplicates(int[] replicates1, int[] replicates2) {
+    int[] validatedReplicates1 = validateMappingReplicates(replicates1, "first");
+    int[] validatedReplicates2 = validateMappingReplicates(replicates2, "second");
+    mappingReplicates1 = validatedReplicates1;
+    mappingReplicates2 = validatedReplicates2;
+  }
+
+  /**
+   * Return the forward and reverse mappings collected by the most recent comparison.
+   *
+   * @return Immutable structured mapping records, with defensive copies of selections and operators.
+   */
+  public MappingResult getMappingResult() {
+    return new MappingResult(mappingRecordsA, mappingRecordsB, mappedAtomPairs);
+  }
+
+  private static int[] validateMappingReplicates(int[] replicates, String polymorph) {
+    if (replicates == null || replicates.length != 3) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph replicate vector must contain exactly three integers.", polymorph));
+    }
+    int[] copy = replicates.clone();
+    long product = 1L;
+    try {
+      for (int replicate : copy) {
+        if (replicate < 1) {
+          throw new IllegalArgumentException(format(
+              " The %s polymorph replicate dimensions must each be at least 1.", polymorph));
+        }
+        product = Math.multiplyExact(product, (long) replicate);
+      }
+    } catch (ArithmeticException e) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph replicate product exceeds the supported range.", polymorph), e);
+    }
+    if (product > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph replicate product exceeds the supported range.", polymorph));
+    }
+    return copy;
+  }
+
+  /**
    * Perform single comparison between two crystals (staticAssembly and mobileAssembly).
    *
    * @param file1              First file object containing crystals to compare
@@ -574,7 +653,7 @@ public class ProgressiveAlignmentOfCrystals {
     // TODO: Does PAC work for a combination of molecules and polymers?
     // It does not compare them on an individual basis, but can compare AUs as a whole (set zp/zp2 to 1).
     boolean useSave = saveClusters > 0;
-    boolean useSym = printSym >= 0.0;
+    boolean useSym = printSym >= 0.0 || expandMateMapping;
     int nCoords = compareAtomsSize * 3;
     // Number of species in expanded crystals.
     int nBaseMols = baseXYZ.length / nCoords;
@@ -730,15 +809,18 @@ public class ProgressiveAlignmentOfCrystals {
         }
 
         minDiffs[i][j] = value;
+        boolean improvesZPair = value < minZdiffs[currZ1][currZ2];
         // If only one molecule is requested, save values for logging/saving.
-        if (nAU == 1 && !strict) {
+        if ((nAU == 1 || collectMappedAtomDistances) && (!strict || expandMateMapping)
+            && improvesZPair) {
           // Record values for short circuit
-          arraycopy(baseXYZ, 0, baseNAUs[0], 0, nAU * nCoords);
-          arraycopy(targetXYZ, 0, targetNAUs, 0, nAU * nCoords);
-          arraycopy(baseXYZ, 0, bestBaseNAUs[currZ1][currZ2], 0, nAU * nCoords);
-          arraycopy(targetXYZ, 0, bestTargetNAUs[currZ1][currZ2], 0, nAU * nCoords);
+          arraycopy(baseXYZ, 0, baseNAUs[0], 0, nCoords);
+          arraycopy(targetXYZ, 0, targetNAUs, 0, nCoords);
+          arraycopy(baseXYZ, 0, bestBaseNAUs[currZ1][currZ2], 0, nCoords);
+          arraycopy(targetXYZ, 0, bestTargetNAUs[currZ1][currZ2], 0, nCoords);
+          minZdiffs[currZ1][currZ2] = value;
         }
-        if (useSym && value < minZdiffs[currZ1][currZ2]) {
+        if (useSym && improvesZPair) {
           minZdiffs[currZ1][currZ2] = value;
           minZinds[currZ1][currZ2] = new IndexIndexPair(baseInd, targetInd);
           arraycopy(baseXYZ, 0, baseAU, 0, nCoords);
@@ -845,7 +927,8 @@ public class ProgressiveAlignmentOfCrystals {
     }
 
     // Finish logging/saving if we are done.
-    if (nAU == 1 && !strict) {
+    // Expanded molecular mappings retain the independent one-molecule fits even in strict mode.
+    if (nAU == 1 && (!strict || expandMateMapping)) {
       // If only comparing one entity we are done. Return values.
       // Rg ranges from 1-->sqrt(3). Normalize to get from 0-->1
       double baseGyration = radiusOfGyration(bestBaseNAUs[baseBestZ][targetBestZ].clone(), massN);
@@ -877,8 +960,8 @@ public class ProgressiveAlignmentOfCrystals {
                       bestBaseNAUs[i][j][index + 2]},
                   new double[]{bestTargetNAUs[i][j][index], bestTargetNAUs[i][j][index + 1],
                       bestTargetNAUs[i][j][index + 2]}, massN);
-              if (logger.isLoggable(Level.INFO)) {
-                if (printSym < value) {
+              if (!collectMappedAtomDistances && logger.isLoggable(Level.INFO)) {
+                if (printSym >= 0.0 && printSym < value) {
                   // Collect atomic separation distances
                   separation.append(
                       format(" %4d %4d  %14.6f\n", i * numAtomsPerMol1 + comparisonAtoms[k] + 1,
@@ -1390,6 +1473,9 @@ public class ProgressiveAlignmentOfCrystals {
                                        int saveClusters, final double save, final boolean restart, final boolean write, final boolean machineLearning, boolean inertia,
                                        final boolean gyrationComponents, int linkage, final double printSym, boolean lowMemory, final boolean createFE, final boolean writeSym,
                                        final String pacFileName, final StringBuilder symOpsA, final StringBuilder symOpsB) {
+    mappingRecordsA.clear();
+    mappingRecordsB.clear();
+    mappedAtomPairs.clear();
     this.printSym = printSym;
     //TODO: Incorporate graphic user interface (gui: ffx)
     //TODO: Save systems out as full molecule regardless of atom selection
@@ -1444,7 +1530,7 @@ public class ProgressiveAlignmentOfCrystals {
     if(zPrime > 0){
       z1 = zPrime;
     }else{
-      z1 = guessZPrime(unique, baseAssembly.getMoleculeNumbers(), bondedEntities.size());
+      z1 = determineZPrime(unique, baseAssembly.getMoleculeNumbers(), bondedEntities.size(), zPrime);
     }
 
     // Collect selected atoms.
@@ -1460,15 +1546,17 @@ public class ProgressiveAlignmentOfCrystals {
     if(zPrime2 > 0){
       z2 = zPrime2;
     }else{
-      z2 = guessZPrime(unique, targetAssembly.getMoleculeNumbers(), bondedEntities2.size());
+      z2 = determineZPrime(unique, targetAssembly.getMoleculeNumbers(), bondedEntities2.size(), zPrime2);
     }
 
     // Each ASU contains z * comparisonAtoms species so treat each species individually.
     int compareAtomsSize = comparisonAtoms.length;
     int compareAtomsSize2 = comparisonAtoms2.length;
-    if(logger.isLoggable(Level.FINE)){
-      logger.fine(format(" Z'1: %2d Z'2: %2d\n" +
-              "Base Compare Size: %2d Target Compare Size: %2d", z1, z2, compareAtomsSize, compareAtomsSize2));
+    logger.info(format("\n%-25s %d\n%-25s %d",
+        " Z' of the first crystal: ", z1, " Z' of the second crystal:", z2));
+    if (logger.isLoggable(Level.FINE)) {
+      logger.fine(format(" Base Compare Size: %2d Target Compare Size: %2d",
+          compareAtomsSize, compareAtomsSize2));
     }
 //    int compareAtomsSize = Arrays.stream(compareSizeArray).sum();
 //    int compareAtomsSize2 = Arrays.stream(compareSizeArray2).sum();
@@ -1480,22 +1568,18 @@ public class ProgressiveAlignmentOfCrystals {
     if (z2 > 1) {
       compareAtomsSize2 /= z2;
     }
-    if(z1 != z2){
-      logger.warning(format(" Z1 (%2d) does not equal Z2 (%2d).", z1, z2));
-    }
-
-    // When printing Sym Ops it is imperative to find all molecules (decrease matchTol).
-    final boolean useSym = printSym >= 0.0;
+    // When printing or expanding Sym Ops it is imperative to find all molecules (decrease matchTol).
+    final boolean useSym = printSym >= 0.0 || expandMateMapping;
     if (useSym && (z1 > 1 || z2 > 1)) {
       matchTol = SYM_TOLERANCE;
-    }
-    if (useSym && z1 != z2) {
-      logger.warning(
-          " Comparisons to determine symmetry should have the same number of molecules in the asymmetric unit.");
     }
 
     Crystal baseCrystal = baseAssembly.getCrystal().getUnitCell();
     Crystal targetCrystal = targetFilter.getActiveMolecularSystem().getCrystal().getUnitCell();
+    if (expandMateMapping) {
+      validateExpandedMateCounts(baseCrystal, targetCrystal, mappingReplicates1,
+          mappingReplicates2, nAtoms, nAtoms2, z1, z2);
+    }
     // Sohncke groups are non-enantiogenic, so only 1 copy, 2 if mirror exists.
     int baseSearchValue = (baseCrystal.spaceGroup.respectsChirality()) ? z1 : 2 * z1;
     int targetSearchValue = (targetCrystal.spaceGroup.respectsChirality()) ? z2 : 2 * z2;
@@ -1699,7 +1783,7 @@ public class ProgressiveAlignmentOfCrystals {
         }
       }
       //Remove atoms not used in comparisons from the original molecular assembly (crystal 1).
-      final double[] reducedBaseCoords = reduceSystem(atoms1, comparisonAtoms);
+      double[] reducedBaseCoords = reduceSystem(atoms1, comparisonAtoms);
       final double baseDensity = baseCrystal.getUnitCell().getDensity(baseAssembly.getMass());
       if (baseCrystal == null || baseCrystal.aperiodic()) {
         logger.warning(" File " + baseAssembly.getFile().getName() + ": (" + baseAssembly.getName() + ") does not have a crystal. Consider using Superpose command.\n");
@@ -1816,7 +1900,7 @@ public class ProgressiveAlignmentOfCrystals {
                             targetCrystal.toShortString(), targetLabel));
 
             // Remove atoms not used in comparisons from the original molecular assembly (crystal 2).
-            final double[] reducedTargetCoords = reduceSystem(atoms2, comparisonAtoms2);
+            double[] reducedTargetCoords = reduceSystem(atoms2, comparisonAtoms2);
             // Used for LMN specific replicates expansion (add LMN as input to generateInflatedSphere).
 //            int[] targetLMN = determineExpansion(targetCrystal.getUnitCell(), reducedTargetCoords, comparisonAtoms2,
 //                mass2, nAU, z2, inflationFactor);
@@ -1910,10 +1994,9 @@ public class ProgressiveAlignmentOfCrystals {
               arraycopy(targetXYZoriginal, 0, baseXYZoriginal, 0, nTargetCoords);
               targetXYZoriginal = new double[nBaseCoords];
               arraycopy(tempXYZ, 0, targetXYZoriginal, 0, nBaseCoords);
-              tempXYZ = new double[nCoords];
-              arraycopy(reducedBaseCoords, 0, tempXYZ, 0, nCoords);
-              arraycopy(reducedTargetCoords, 0, reducedBaseCoords, 0, nCoords);
-              arraycopy(tempXYZ, 0, reducedTargetCoords, 0, nCoords);
+              tempXYZ = reducedBaseCoords;
+              reducedBaseCoords = reducedTargetCoords;
+              reducedTargetCoords = tempXYZ;
               ArrayList<SymOp> also = new ArrayList<>(baseSymOps);
               baseSymOps = new ArrayList<>(targetSymOps);
               targetSymOps = new ArrayList<>(also);
@@ -2103,15 +2186,24 @@ public class ProgressiveAlignmentOfCrystals {
                               gyrations[0], name2, gyrations[1]));
             }
             if (useSym) {
+              MappingMateSets mappingMateSets = expandMateMapping
+                  ? createMappingMateSets(baseCrystal, targetCrystal, mappingReplicates1,
+                      mappingReplicates2, nAtoms, nAtoms2,
+                      densityCheck || crystalPriority == 2 ? z1 : z2,
+                      densityCheck || crystalPriority == 2 ? z2 : z1)
+                  : null;
               StringBuilder sbSO = new StringBuilder(
                       format("\n Sym Op to move %s onto %s:\nsymop ", name2, name1));
               StringBuilder sbInv = new StringBuilder(
                       format("\n Inverted Sym Op to move %s onto %s:\nsymop ", name1, name2));
-              final int[] mol1 = baseAssembly.getMoleculeNumbers();
-              final int[] mol2 = targetAssembly.getMoleculeNumbers();
+              final int[] mol1 = (densityCheck || crystalPriority == 2
+                  ? baseAssembly : targetAssembly).getMoleculeNumbers();
+              final int[] mol2 = (densityCheck || crystalPriority == 2
+                  ? targetAssembly : baseAssembly).getMoleculeNumbers();
               for (int i = 0; i < z1; i++) {
                 for (int j = 0; j < z2; j++) {
                   if (bestTargetTransformSymOp[i][j] != null) {
+                    boolean collectMapping = !expandMateMapping || z1 != z2 || i == j;
                     bestTargetTransformSymOp[i][j] = bestTargetTransformSymOp[i][j].prepend(
                             bestTargetSymOp[i][j]);
                     // Apply inverse of base operations:
@@ -2134,27 +2226,37 @@ public class ProgressiveAlignmentOfCrystals {
                       }
                       ArrayList<Integer> mol1list = new ArrayList<>();
                       ArrayList<Integer> mol2list = new ArrayList<>();
-                      for (int k = 0; k < nAtoms; k++) {
+                      for (int k = 0; k < mol1.length; k++) {
                         if ((z1 == 1 || i == mol1[k]) && ArrayUtils.contains(comparisonAtoms, k)) {
                           mol1list.add(k);
                         }
+                      }
+                      for (int k = 0; k < mol2.length; k++) {
                         if ((z2 == 1 || j == mol2[k]) && ArrayUtils.contains(comparisonAtoms2, k)) {
                           mol2list.add(k);
                         }
                       }
                       final int[] mol1arr = mol1list.stream().mapToInt(Integer::intValue).toArray();
                       final int[] mol2arr = mol2list.stream().mapToInt(Integer::intValue).toArray();
+                      double[] fitAtomDistances = collectMappedAtomDistances && collectMapping
+                          ? calculateMappedAtomDistances(bestBaseNAUs[i][j], bestTargetNAUs[i][j],
+                              mol1arr.length, mol2arr.length)
+                          : null;
                       if(mol1arr.length < 3 || mol2arr.length < 3){
-                        logger.warning(" Less than 3 atoms were included for this sym op which likely leads to poor multipole overlap.");
+                        logger.info(" Less than 3 atoms were included for this sym op.");
                       }
-                      sbSO.append(format("    %s     %s", writeAtomRanges(mol1arr), writeAtomRanges(mol2arr)))
-                              .append(asMatrixString(bestTargetTransformSymOp[i][j]));
-                      sbInv.append(format("    %s     %s", writeAtomRanges(mol2arr), writeAtomRanges(mol1arr))).append(asMatrixString(inverted));
-                      if (i + 1 < z1 || j + 1 < z2) {
-                        sbSO.append("\\\n");
-                        sbInv.append("\\\n");
+                      if (collectMapping) {
+                        sbSO.append(format("    %s     %s", writeAtomRanges(mol1arr),
+                            writeAtomRanges(mol2arr)))
+                            .append(asMatrixString(bestTargetTransformSymOp[i][j]));
+                        sbInv.append(format("    %s     %s", writeAtomRanges(mol2arr),
+                            writeAtomRanges(mol1arr))).append(asMatrixString(inverted));
+                        if (i + 1 < z1 || j + 1 < z2) {
+                          sbSO.append("\\\n");
+                          sbInv.append("\\\n");
+                        }
                       }
-                      if(createFE){
+                      if (createFE && collectMapping) {
                         // Set up XYZ and PROPERTIES files in the correct directory for base system.
                         StringBuilder fName1 = new StringBuilder();
                         fName1.append(targetFE.getAbsolutePath()).append(File.separator).append(removeExtension(file1.getName())).append("_base");
@@ -2218,7 +2320,7 @@ public class ProgressiveAlignmentOfCrystals {
                           }
                         }
                       }
-                      if(!createFE && writeSym){
+                      if (!createFE && writeSym && collectMapping) {
                         File newFile = new File(removeExtension(file1.getAbsolutePath()) + ".properties");
                         try (BufferedWriter bw = new BufferedWriter(new FileWriter(newFile,
                                 newFile.exists()))) {
@@ -2239,12 +2341,44 @@ public class ProgressiveAlignmentOfCrystals {
                         }
                       }
                       // Collect Symmetry operators to format in SuperposeCrystals.
-                      if(densityCheck || crystalPriority == 2){
-                        symOpsA.append(format("    %s     %s", writeAtomRanges(mol1arr), writeAtomRanges(mol2arr))).append(asMatrixString(bestTargetTransformSymOp[i][j])).append("\\\n");
-                        symOpsB.append(format("    %s     %s", writeAtomRanges(mol2arr), writeAtomRanges(mol1arr))).append(asMatrixString(inverted)).append("\\\n");
-                      }else{
-                        symOpsA.append(format("    %s     %s", writeAtomRanges(mol2arr), writeAtomRanges(mol1arr))).append(asMatrixString(inverted)).append("\\\n");
-                        symOpsB.append(format("    %s     %s", writeAtomRanges(mol1arr), writeAtomRanges(mol2arr))).append(asMatrixString(bestTargetTransformSymOp[i][j])).append("\\\n");
+                      if (collectMapping && !expandMateMapping) {
+                        if (densityCheck || crystalPriority == 2) {
+                          appendMapping(symOpsA, mappingRecordsA, mol1arr, mol2arr,
+                              bestTargetTransformSymOp[i][j]);
+                          appendMapping(symOpsB, mappingRecordsB, mol2arr, mol1arr, inverted);
+                        } else {
+                          appendMapping(symOpsA, mappingRecordsA, mol2arr, mol1arr, inverted);
+                          appendMapping(symOpsB, mappingRecordsB, mol1arr, mol2arr,
+                              bestTargetTransformSymOp[i][j]);
+                        }
+                      }
+                      if (expandMateMapping && collectMapping) {
+                        if (nAU == 1) {
+                          logger.info(format(" Expanded molecule pairing uses saved P1 order; "
+                                + "ASU molecular fit %d -> %d RMSD: %.8f A.", j + 1, i + 1,
+                            rmsd(bestBaseNAUs[i][j], bestTargetNAUs[i][j], massN)));
+                        }
+                        boolean baseIsFirstPolymorph = densityCheck || crystalPriority == 2;
+                        SymOp mapSecondToFirst = baseIsFirstPolymorph
+                            ? bestTargetTransformSymOp[i][j] : inverted;
+                        SymOp mapFirstToSecond = invertSymOp(mapSecondToFirst);
+                        if (baseIsFirstPolymorph) {
+                          appendMateMappings(symOpsA, mappingRecordsA, mol1arr, nAtoms, mol2arr,
+                              nAtoms2, mapSecondToFirst, mappingMateSets.second(),
+                              mappingMateSets.first(), z2, z1, j, i, fitAtomDistances,
+                              fitAtomDistances == null ? null : mappedAtomPairs);
+                          appendMateMappings(symOpsB, mappingRecordsB, mol2arr, nAtoms2, mol1arr,
+                              nAtoms, mapFirstToSecond, mappingMateSets.first(),
+                              mappingMateSets.second(), z1, z2, i, j, null, null);
+                        } else {
+                          appendMateMappings(symOpsA, mappingRecordsA, mol2arr, mol2.length, mol1arr,
+                              mol1.length, mapSecondToFirst, mappingMateSets.second(),
+                              mappingMateSets.first(), z1, z2, i, j, fitAtomDistances,
+                              fitAtomDistances == null ? null : mappedAtomPairs);
+                          appendMateMappings(symOpsB, mappingRecordsB, mol1arr, mol1.length, mol2arr,
+                              mol2.length, mapFirstToSecond, mappingMateSets.first(),
+                              mappingMateSets.second(), z2, z1, j, i, null, null);
+                        }
                       }
 
                       if (logger.isLoggable(Level.FINER)) {
@@ -2302,13 +2436,21 @@ public class ProgressiveAlignmentOfCrystals {
               stringBuilder.append(sbSO.toString()).append("\n").append(sbInv.toString())
                       .append("\n");
             }
+            if (expandMateMapping) {
+              boolean inputOrder = densityCheck || crystalPriority == 2;
+              validateMappingCoverage(mappingRecordsA, nAtoms, nAtoms2,
+                  inputOrder ? comparisonAtoms : comparisonAtoms2,
+                  inputOrder ? comparisonAtoms2 : comparisonAtoms,
+                  mappingMateSetsCount(baseCrystal, mappingReplicates1),
+                  mappingMateSetsCount(targetCrystal, mappingReplicates2));
+            }
             // Reset values for base system if they were swapped.
             if (!densityCheck && crystalPriority != 2) {
               baseXYZ = new double[nTargetCoords];
               arraycopy(targetXYZ, 0, baseXYZ, 0, nTargetCoords);
               baseXYZoriginal = new double[nTargetCoords];
               arraycopy(targetXYZoriginal, 0, baseXYZoriginal, 0, nTargetCoords);
-              arraycopy(reducedTargetCoords, 0, reducedBaseCoords, 0, nCoords);
+              reducedBaseCoords = reducedTargetCoords;
               baseSymOps = new ArrayList<>(targetSymOps);
               baseDistMap = new ArrayList<>(targetDistMap);
               int[] tempAtoms = comparisonAtoms.clone();
@@ -2403,6 +2545,271 @@ public class ProgressiveAlignmentOfCrystals {
 
     // Return distMatrix for validation if this is for the test script
     return runningStatistics;
+  }
+
+  private static int mappingMateSetsCount(Crystal crystal, int[] replicates) {
+    return expandedMateCount(crystal, replicates, "mapping");
+  }
+
+  private static void validateMappingCoverage(List<MappingRecord> mappings, int firstAtoms,
+      int secondAtoms, int[] firstEligible, int[] secondEligible, int firstCopies,
+      int secondCopies) {
+    int[] firstCoverage = new int[Math.multiplyExact(firstAtoms, firstCopies)];
+    int[] secondCoverage = new int[Math.multiplyExact(secondAtoms, secondCopies)];
+    for (MappingRecord mapping : mappings) {
+      if (mapping.firstSelection.length == 0
+          || mapping.firstSelection.length != mapping.secondSelection.length) {
+        throw new IllegalArgumentException(" Incompatible molecular mapping selections.");
+      }
+      for (int atom : mapping.firstSelection) {
+        if (atom < 0 || atom >= firstCoverage.length || ++firstCoverage[atom] != 1) {
+          throw new IllegalArgumentException(" Invalid or duplicate first mapping atom: " + atom);
+        }
+      }
+      for (int atom : mapping.secondSelection) {
+        if (atom < 0 || atom >= secondCoverage.length || ++secondCoverage[atom] != 1) {
+          throw new IllegalArgumentException(" Invalid or duplicate second mapping atom: " + atom);
+        }
+      }
+    }
+    for (int atom = 0; atom < firstCoverage.length; atom++) {
+      if (firstCoverage[atom] != (ArrayUtils.contains(firstEligible, atom % firstAtoms) ? 1 : 0)) {
+        throw new IllegalArgumentException(" Incomplete first mapping coverage at atom " + atom);
+      }
+    }
+    for (int atom = 0; atom < secondCoverage.length; atom++) {
+      if (secondCoverage[atom] != (ArrayUtils.contains(secondEligible, atom % secondAtoms) ? 1 : 0)) {
+        throw new IllegalArgumentException(" Incomplete second mapping coverage at atom " + atom);
+      }
+    }
+  }
+
+  private static void validateExpandedMateCounts(Crystal firstCrystal, Crystal secondCrystal,
+                                                 int[] firstReplicates, int[] secondReplicates,
+                                                 int firstAtomCount, int secondAtomCount,
+                                                 int firstZPrime, int secondZPrime) {
+    int firstMateCount = expandedMateCount(firstCrystal, firstReplicates, "first");
+    int secondMateCount = expandedMateCount(secondCrystal, secondReplicates, "second");
+    if ((long) firstMateCount * firstZPrime != (long) secondMateCount * secondZPrime) {
+      throw new IllegalArgumentException(format(
+          " Cannot expand mate mappings with unequal expanded molecule counts: %d != %d.",
+          (long) firstMateCount * firstZPrime, (long) secondMateCount * secondZPrime));
+    }
+    validateAtomIndexCapacity(firstMateCount, firstAtomCount, "first");
+    validateAtomIndexCapacity(secondMateCount, secondAtomCount, "second");
+  }
+
+  private static int expandedMateCount(Crystal crystal, int[] replicates, String polymorph) {
+    if (replicates == null || replicates.length != 3) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph replicate vector must contain exactly three integers.", polymorph));
+    }
+    long replicateProduct = 1L;
+    long expandedCount;
+    try {
+      for (int replicate : replicates) {
+        if (replicate < 1) {
+          throw new IllegalArgumentException(format(
+              " The %s polymorph replicate dimensions must each be at least 1.", polymorph));
+        }
+        replicateProduct = Math.multiplyExact(replicateProduct, (long) replicate);
+      }
+      expandedCount = Math.multiplyExact(replicateProduct, (long) crystal.getNumSymOps());
+    } catch (ArithmeticException e) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph expanded symmetry count exceeds the supported range.", polymorph), e);
+    }
+    if (expandedCount > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph expanded symmetry count exceeds the supported range.", polymorph));
+    }
+    return (int) expandedCount;
+  }
+
+  private static void validateAtomIndexCapacity(int mateCount, int atomCount, String polymorph) {
+    long expandedAtomCount = (long) mateCount * atomCount;
+    if (expandedAtomCount > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph replicated atom indices exceed the supported range.", polymorph));
+    }
+  }
+
+  private static MappingMateSets createMappingMateSets(Crystal firstCrystal, Crystal secondCrystal,
+                                                        int[] firstReplicates, int[] secondReplicates,
+                                                        int firstAtomCount, int secondAtomCount,
+                                                        int firstZPrime, int secondZPrime) {
+    validateExpandedMateCounts(firstCrystal, secondCrystal, firstReplicates, secondReplicates,
+        firstAtomCount, secondAtomCount, firstZPrime, secondZPrime);
+    ReplicatesCrystal firstReplicatedCrystal = new ReplicatesCrystal(firstCrystal,
+        firstReplicates[0], firstReplicates[1], firstReplicates[2], 0.0);
+    ReplicatesCrystal secondReplicatedCrystal = new ReplicatesCrystal(secondCrystal,
+        secondReplicates[0], secondReplicates[1], secondReplicates[2], 0.0);
+    return new MappingMateSets(new MappingMateSet(firstCrystal, firstReplicatedCrystal),
+        new MappingMateSet(secondCrystal, secondReplicatedCrystal));
+  }
+
+  private static void appendMateMappings(StringBuilder output, List<MappingRecord> mappings,
+                                         int[] firstAtomIndices, int firstAtomCount,
+                                         int[] secondAtomIndices,
+                                         int secondAtomCount, SymOp mapping,
+                                         MappingMateSet sourceMateSet,
+                                         MappingMateSet destinationMateSet,
+                                         int sourceZPrime, int destinationZPrime,
+                                         int sourceMolecule, int destinationMolecule,
+                                         double[] atomDistances,
+                                         List<MappedAtomPair> mappedAtomPairs) {
+    int numberOfMolecules = Math.multiplyExact(
+        sourceMateSet.replicatedCrystal().getNumSymOps(), sourceZPrime);
+    for (int molecule = 0; molecule < numberOfMolecules; molecule++) {
+      if (molecule % sourceZPrime != sourceMolecule
+          || molecule % destinationZPrime != destinationMolecule) {
+        continue;
+      }
+      int sourceIndex = molecule / sourceZPrime;
+      int destinationIndex = molecule / destinationZPrime;
+      int firstOffset = Math.multiplyExact(destinationIndex, firstAtomCount);
+      int secondOffset = Math.multiplyExact(sourceIndex, secondAtomCount);
+      int[] firstMateIndices = offsetAtomIndices(firstAtomIndices, firstOffset);
+      int[] secondMateIndices = offsetAtomIndices(secondAtomIndices, secondOffset);
+      SymOp sourceMate = toCartesianMateSymOp(sourceMateSet, sourceIndex);
+      SymOp destinationMate = toCartesianMateSymOp(destinationMateSet, destinationIndex);
+      SymOp mateMapping = invertSymOp(sourceMate).append(mapping).append(destinationMate);
+      appendMapping(output, mappings, firstMateIndices, secondMateIndices, mateMapping);
+      if (mappedAtomPairs != null) {
+        if (atomDistances == null || firstMateIndices.length != secondMateIndices.length
+            || atomDistances.length != firstMateIndices.length) {
+          throw new IllegalArgumentException(" Incompatible mapped atom-distance record lengths.");
+        }
+        for (int atom = 0; atom < atomDistances.length; atom++) {
+          mappedAtomPairs.add(new MappedAtomPair(firstMateIndices[atom], secondMateIndices[atom],
+              atomDistances[atom]));
+        }
+      }
+    }
+  }
+
+  private static double[] calculateMappedAtomDistances(double[] firstCoordinates,
+      double[] secondCoordinates, int firstSelectionSize, int secondSelectionSize) {
+    if (firstSelectionSize != secondSelectionSize
+        || firstSelectionSize * 3 > firstCoordinates.length
+        || secondSelectionSize * 3 > secondCoordinates.length) {
+      throw new IllegalArgumentException(" Incompatible mapped atom selections for distances.");
+    }
+    double[] distances = new double[firstSelectionSize];
+    for (int atom = 0; atom < distances.length; atom++) {
+      int coordinate = atom * 3;
+      double dx = firstCoordinates[coordinate] - secondCoordinates[coordinate];
+      double dy = firstCoordinates[coordinate + 1] - secondCoordinates[coordinate + 1];
+      double dz = firstCoordinates[coordinate + 2] - secondCoordinates[coordinate + 2];
+      distances[atom] = sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    return distances;
+  }
+
+  private static void appendMapping(StringBuilder output, List<MappingRecord> mappings,
+                                    int[] firstSelection, int[] secondSelection, SymOp operator) {
+    output.append(format("    %s     %s", writeAtomRanges(firstSelection),
+        writeAtomRanges(secondSelection))).append(asMatrixString(operator)).append("\\\n");
+    mappings.add(new MappingRecord(firstSelection, secondSelection, operator));
+  }
+
+  private static SymOp toCartesianMateSymOp(MappingMateSet mateSet, int mateIndex) {
+    Crystal unitCell = mateSet.unitCell();
+    SymOp replicateSymOp = mateSet.replicatedCrystal().spaceGroup.getSymOp(mateIndex);
+    int unitCellSymOpIndex = mateIndex % unitCell.getNumSymOps();
+    SymOp unitCellSymOp = unitCell.spaceGroup.getSymOp(unitCellSymOpIndex);
+    int[] latticeTranslation = replicateSymOp.replicatesVector;
+    double[] translation = {
+        unitCellSymOp.tr[0] + latticeTranslation[0],
+        unitCellSymOp.tr[1] + latticeTranslation[1],
+        unitCellSymOp.tr[2] + latticeTranslation[2]
+    };
+    return toCartesianSymOp(unitCell, new SymOp(unitCellSymOp.rot, translation));
+  }
+
+  private static int[] offsetAtomIndices(int[] atomIndices, int offset) {
+    int[] offsetIndices = new int[atomIndices.length];
+    for (int i = 0; i < atomIndices.length; i++) {
+      offsetIndices[i] = atomIndices[i] + offset;
+    }
+    return offsetIndices;
+  }
+
+  private static SymOp toCartesianSymOp(Crystal crystal, SymOp fractionalSymOp) {
+    double[] origin = new double[3];
+    double[] translation = new double[3];
+    crystal.applySymOp(origin, translation, fractionalSymOp);
+    double[][] rotation = new double[3][3];
+    for (int dimension = 0; dimension < 3; dimension++) {
+      double[] basis = new double[3];
+      basis[dimension] = 1.0;
+      double[] transformedBasis = new double[3];
+      crystal.applySymOp(basis, transformedBasis, fractionalSymOp);
+      for (int coordinate = 0; coordinate < 3; coordinate++) {
+        rotation[coordinate][dimension] = transformedBasis[coordinate] - translation[coordinate];
+      }
+    }
+    return new SymOp(rotation, translation);
+  }
+
+  private record MappingMateSet(Crystal unitCell, ReplicatesCrystal replicatedCrystal) {}
+
+  private record MappingMateSets(MappingMateSet first, MappingMateSet second) {}
+
+  /** One mapping record; applying the operator to the second selection generates the first. */
+  public record MappingRecord(int[] firstSelection, int[] secondSelection, SymOp operator) {
+    public MappingRecord {
+      firstSelection = firstSelection.clone();
+      secondSelection = secondSelection.clone();
+      operator = copySymOp(operator);
+    }
+
+    @Override
+    public int[] firstSelection() {
+      return firstSelection.clone();
+    }
+
+    @Override
+    public int[] secondSelection() {
+      return secondSelection.clone();
+    }
+
+    @Override
+    public SymOp operator() {
+      return copySymOp(operator);
+    }
+  }
+
+  /** One mapped atom pair and its Cartesian separation in the winning ASU molecular fit. */
+  public record MappedAtomPair(int firstAtomIndex, int secondAtomIndex, double separation) {
+    public MappedAtomPair {
+      if (firstAtomIndex < 0 || secondAtomIndex < 0 || !Double.isFinite(separation)
+          || separation < 0.0) {
+        throw new IllegalArgumentException(" Invalid mapped atom-pair distance record.");
+      }
+    }
+  }
+
+  /** Immutable forward and reverse mappings and their paired fitted distances. */
+  public record MappingResult(List<MappingRecord> mappingsA, List<MappingRecord> mappingsB,
+                              List<MappedAtomPair> atomPairDistances) {
+    public MappingResult {
+      mappingsA = List.copyOf(mappingsA);
+      mappingsB = List.copyOf(mappingsB);
+      atomPairDistances = List.copyOf(atomPairDistances);
+    }
+
+    public MappingResult(List<MappingRecord> mappingsA, List<MappingRecord> mappingsB) {
+      this(mappingsA, mappingsB, List.of());
+    }
+  }
+
+  private static SymOp copySymOp(SymOp operator) {
+    double[][] rotation = new double[operator.rot.length][];
+    for (int row = 0; row < operator.rot.length; row++) {
+      rotation[row] = operator.rot[row].clone();
+    }
+    return new SymOp(rotation, operator.tr.clone());
   }
 
   /**
@@ -3015,6 +3422,42 @@ public class ProgressiveAlignmentOfCrystals {
   }
 
   /**
+   * Determine Z-prime using the same atom-selection and molecule-count heuristic as PAC.
+   *
+   * @param assembly Molecular assembly to inspect.
+   * @param excludeAtoms Atom ranges excluded from the comparison.
+   * @param zPrime Explicit Z-prime override, or a non-positive value for PAC's estimate.
+   * @param alphaCarbons Whether to limit the selection to alpha carbons.
+   * @param includeHydrogen Whether hydrogen atoms are included in the comparison.
+   * @param firstAssembly Whether this is PAC's first assembly (uses the same entity list as PAC).
+   * @return Determined Z-prime.
+   */
+  public static int determineZPrime(MolecularAssembly assembly, String excludeAtoms, int zPrime,
+                                    boolean alphaCarbons, boolean includeHydrogen,
+                                    boolean firstAssembly) {
+    if (assembly == null) {
+      throw new IllegalArgumentException(" A molecular assembly is required to determine Z-prime.");
+    }
+    if (zPrime > 0) {
+      return zPrime;
+    }
+    Atom[] atoms = assembly.getAtomArray();
+    ArrayList<Integer> selected = new ArrayList<>(parseAtomRanges("Z-prime", excludeAtoms,
+        atoms.length));
+    if (invalidAtomSelection(selected, atoms, alphaCarbons, includeHydrogen)) {
+      throw new IllegalArgumentException(" No atoms were selected to determine Z-prime.");
+    }
+    int numberOfEntities = firstAssembly
+        ? assembly.getNodeList().size() : assembly.getAllBondedEntities().size();
+    return determineZPrime(selected, assembly.getMoleculeNumbers(), numberOfEntities, zPrime);
+  }
+
+  private static int determineZPrime(ArrayList<Integer> selectedAtoms, int[] moleculeNumbers,
+                                     int numberOfEntities, int zPrime) {
+    return zPrime > 0 ? zPrime : guessZPrime(selectedAtoms, moleculeNumbers, numberOfEntities);
+  }
+
+  /**
    * Determine if the user selected atoms are invalid.
    *
    * @param indices         Atom indices to be included in this comparison.
@@ -3115,7 +3558,7 @@ public class ProgressiveAlignmentOfCrystals {
     // Start from 1 as zero is automatically added.
     int index = 1;
     // Determine number of conformations in first crystal
-    final boolean useSym = printSym >= 0.0;
+    final boolean useSym = printSym >= 0.0 || expandMateMapping;
     final int numConfCheck = (strict || upperLimit <= 0 || useSym) ? nAUinReplicates : upperLimit;
     if (logger.isLoggable(Level.FINEST)) {
       logger.finest("RMSD Differences in Replicates Crystal:");

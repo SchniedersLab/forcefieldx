@@ -53,9 +53,20 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Unmatched;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.regex.Pattern;
 
 import static java.lang.String.format;
 import static org.apache.commons.io.FilenameUtils.normalize;
@@ -104,6 +115,37 @@ public class ForEachFile extends AlgorithmsCommand {
   private String regex2;
 
   /**
+   * --exclude Skip files whose name matches a regular expression.
+   */
+  @Option(names = {"--exclude"}, paramLabel = "", defaultValue = "",
+      description = "Skip files whose name matches this regular expression (applied after --regex and --regex2).")
+  private String exclude;
+
+  /**
+   * --dry-run List the files and command lines that would be used, without running anything.
+   */
+  @Option(names = {"--dry-run"}, defaultValue = "false",
+      description = "List the files that would be processed and exit without running the command.")
+  private boolean dryRun;
+
+  /**
+   * --cd Use the directory of each file as the base (output) directory of the command.
+   */
+  @Option(names = {"--cd", "--perFileBaseDir"}, defaultValue = "false",
+      description = "Set the base directory of the command (where it writes output) to the directory of each file. "
+          + "The JVM working directory cannot change; relative force field and patch paths are already "
+          + "resolved against the property file's directory.")
+  private boolean cdToFileDirectory;
+
+  /**
+   * --csv Write the results of each command to a CSV file.
+   */
+  @Option(names = {"--csv"}, paramLabel = "<file>", defaultValue = "",
+      description = "Write one row per file (file, status, and the command's results) to this CSV file. "
+          + "An existing file is never overwritten. With several processes, each writes <name>.<rank>.csv.")
+  private String csv;
+
+  /**
    * --schedule Load balancing will use a [Dynamic, Fixed, or Guided] schedule.
    */
   @Option(names = {"--schedule"}, defaultValue = "dynamic", paramLabel = "dynamic",
@@ -147,6 +189,18 @@ public class ForEachFile extends AlgorithmsCommand {
    * Parallel Java Schedule.
    */
   private IntegerSchedule integerSchedule;
+
+  /** One row of the CSV file. */
+  record ResultRow(String file, String status, Map<String, Object> results) {}
+
+  /** A row for every file handled by this process, for the CSV file. */
+  private final Queue<ResultRow> rows = new ConcurrentLinkedQueue<>();
+
+  /** Files for which the command completed without throwing (this process only). */
+  private final Queue<String> succeeded = new ConcurrentLinkedQueue<>();
+
+  /** Files for which the command threw, could not be created, or that no longer existed (this process only). */
+  private final Queue<String> failed = new ConcurrentLinkedQueue<>();
 
   /**
    * ForEachFile Constructor.
@@ -208,11 +262,11 @@ public class ForEachFile extends AlgorithmsCommand {
 
     // Collect the files.
     File cwd = new File(".");
-    files = FileUtils.traverseFiles(cwd, recurse, regex);
+    files = select(cwd, recurse, regex, exclude);
 
     if (!regex2.isEmpty()) {
       twoFilesPerCommand = true;
-      files2 = FileUtils.traverseFiles(cwd, recurse, regex2);
+      files2 = select(cwd, recurse, regex2, exclude);
     }
 
     // Sort the files.
@@ -231,6 +285,26 @@ public class ForEachFile extends AlgorithmsCommand {
         return this;
       }
       Collections.sort(files2);
+    }
+
+    if (dryRun) {
+      logger.info(format(" Dry run: %d file(s) would be processed by %s.", files.size(), script.getSimpleName()));
+      for (int i = 0; i < files.size(); i++) {
+        logger.info(format("  %s%s", normalize(files.get(i).getAbsolutePath()),
+            twoFilesPerCommand ? "  " + normalize(files2.get(i).getAbsolutePath()) : ""));
+      }
+      System.clearProperty("pj.use.mpi");
+      return this;
+    }
+
+    // Fail early, before any computation, if the CSV file cannot be created.
+    Path csvPath = null;
+    if (!csv.isEmpty()) {
+      csvPath = csvPathForRank(csv, numProc, rank);
+      if (Files.exists(csvPath)) {
+        logger.severe(format(" ForEachFile will not overwrite the existing CSV file %s", csvPath));
+        return this;
+      }
     }
 
     // Create the Parallel Java execution Schedule.
@@ -253,7 +327,106 @@ public class ForEachFile extends AlgorithmsCommand {
     // Clear the pj.use.mpi flag.
     System.clearProperty("pj.use.mpi");
 
+    // Summarize the outcome for the files handled by this process.
+    logger.info(format("\n ForEachFile summary: %d succeeded, %d failed.", succeeded.size(), failed.size()));
+    for (String path : failed) {
+      logger.info(format("  Failed: %s", path));
+    }
+    if (csvPath != null) {
+      try {
+        writeCsv(csvPath, new ArrayList<>(rows));
+        logger.info(format(" Results written to: %s", csvPath));
+      } catch (IOException e) {
+        logger.warning(format(" The CSV file %s could not be written: %s", csvPath, e.getMessage()));
+      }
+    }
+
     return this;
+  }
+
+  /**
+   * Locate files whose name fully matches a regular expression, minus those whose name fully matches an
+   * exclusion expression.
+   *
+   * @param directory The directory to search.
+   * @param recurse   The maximum recursion level (0 only includes the directory itself).
+   * @param regex     Regular expression for names to include.
+   * @param exclude   Regular expression for names to skip; empty to skip nothing.
+   * @return The selected files, in no particular order.
+   */
+  static List<File> select(File directory, int recurse, String regex, String exclude) {
+    List<File> selected = FileUtils.traverseFiles(directory, recurse, regex);
+    if (exclude != null && !exclude.isEmpty()) {
+      Pattern excluded = Pattern.compile(exclude);
+      selected.removeIf(file -> excluded.matcher(file.getName()).matches());
+    }
+    return selected;
+  }
+
+  /**
+   * The CSV file for this process: the requested name, with {@code .<rank>} before the extension when
+   * several processes run.
+   *
+   * @param csv     The requested file name.
+   * @param numProc The number of processes.
+   * @param rank    The rank of this process.
+   * @return The path to write.
+   */
+  static Path csvPathForRank(String csv, int numProc, int rank) {
+    if (numProc <= 1) {
+      return Path.of(csv);
+    }
+    int dot = csv.lastIndexOf('.');
+    int separator = Math.max(csv.lastIndexOf('/'), csv.lastIndexOf('\\'));
+    if (dot > separator + 1) {
+      return Path.of(csv.substring(0, dot) + "." + rank + csv.substring(dot));
+    }
+    return Path.of(csv + "." + rank);
+  }
+
+  /**
+   * Write rows as CSV: a header of {@code File, Status} followed by every result name (in order of first
+   * appearance), then one row per file sorted by file name. Missing results are left empty. An existing
+   * file is not overwritten.
+   *
+   * @param path The file to create.
+   * @param rows The rows.
+   * @throws IOException if the file exists or cannot be written.
+   */
+  static void writeCsv(Path path, List<ResultRow> rows) throws IOException {
+    List<ResultRow> sorted = new ArrayList<>(rows);
+    sorted.sort(java.util.Comparator.comparing(ResultRow::file));
+    Set<String> columns = new LinkedHashSet<>();
+    for (ResultRow row : sorted) {
+      columns.addAll(row.results().keySet());
+    }
+    List<String> lines = new ArrayList<>();
+    List<String> header = new ArrayList<>(List.of("File", "Status"));
+    header.addAll(columns);
+    lines.add(csvLine(header));
+    for (ResultRow row : sorted) {
+      List<String> fields = new ArrayList<>(List.of(row.file(), row.status()));
+      for (String column : columns) {
+        Object value = row.results().get(column);
+        fields.add(value == null ? "" : String.valueOf(value));
+      }
+      lines.add(csvLine(fields));
+    }
+    Files.write(path, lines, StandardOpenOption.CREATE_NEW);
+  }
+
+  /** Join fields with commas, quoting those that contain a comma, quote or line break. */
+  private static String csvLine(List<String> fields) {
+    StringBuilder line = new StringBuilder();
+    for (int i = 0; i < fields.size(); i++) {
+      String field = fields.get(i);
+      if (i > 0) {
+        line.append(',');
+      }
+      boolean quote = field.contains(",") || field.contains("\"") || field.contains("\n") || field.contains("\r");
+      line.append(quote ? "\"" + field.replace("\"", "\"\"") + "\"" : field);
+    }
+    return line.toString();
   }
 
   /**
@@ -285,6 +458,8 @@ public class ForEachFile extends AlgorithmsCommand {
         File file = files.get(i);
         if (!file.exists()) {
           logger.info(format(" Ignoring file that does not exist: %s", file.getAbsolutePath()));
+          failed.add(file.getAbsolutePath());
+          rows.add(new ResultRow(normalize(file.getAbsolutePath()), "failed", Map.of()));
           continue;
         }
         File dualTopologyFile = null;
@@ -292,6 +467,8 @@ public class ForEachFile extends AlgorithmsCommand {
           dualTopologyFile = files2.get(i);
           if (!dualTopologyFile.exists()) {
             logger.info(format(" Ignoring dual topology file that does not exist: %s", dualTopologyFile.getAbsolutePath()));
+            failed.add(file.getAbsolutePath());
+            rows.add(new ResultRow(normalize(file.getAbsolutePath()), "failed", Map.of()));
             continue;
           }
         }
@@ -334,14 +511,20 @@ public class ForEachFile extends AlgorithmsCommand {
         // Create a Binding for command line arguments.
         FFXBinding binding = new FFXBinding();
         binding.setVariable("args", commandArgs);
-
-        // Create a new instance of the script and run it.
-        FFXCommand command = script.getDeclaredConstructor().newInstance();
-        command.setBinding(binding);
+        if (cdToFileDirectory) {
+          binding.setVariable("baseDir", file.getAbsoluteFile().getParentFile());
+        }
 
         try {
+          // Create a new instance of the script and run it.
+          FFXCommand command = script.getDeclaredConstructor().newInstance();
+          command.setBinding(binding);
           command.run();
+          succeeded.add(path);
+          rows.add(new ResultRow(path, "ok", new LinkedHashMap<>(command.getResults())));
         } catch (Exception e) {
+          failed.add(path);
+          rows.add(new ResultRow(path, "failed", Map.of()));
           logger.info(format(" Exception for file: %s", path));
           if (twoFilesPerCommand) {
             logger.info(format(" Dual topology file: %s", dualTopologyPath));

@@ -68,6 +68,26 @@ public class MinimizeTest extends AlgorithmsTest {
     Assert.assertEquals(expectedTotalPotential, actualTotalPotential, 1E-8);
   }
 
+  /** Tests the results reported for collection by ForEachFile. */
+  @Test
+  public void testMinimizeResults() {
+    Assert.assertTrue(new Minimize(binding).getResults().isEmpty());
+
+    String[] args = {"-I", "5", getResourcePath("5awl.pdb")};
+    binding.setVariable("args", args);
+    binding.setVariable("baseDir", registerTemporaryDirectory().toFile());
+    Minimize minimize = new Minimize(binding).run();
+    algorithmsScript = minimize;
+
+    java.util.Map<String, Object> results = minimize.getResults();
+    Assert.assertEquals(java.util.List.of("Energy (kcal/mol)", "RMS Gradient (kcal/mol/A)", "Iterations", "Molecules"),
+        new java.util.ArrayList<>(results.keySet()));
+    Assert.assertEquals(minimize.getEnergy(), (Double) results.get("Energy (kcal/mol)"), 0.0);
+    Assert.assertEquals(minimize.getRMSGradient(), (Double) results.get("RMS Gradient (kcal/mol/A)"), 0.0);
+    Assert.assertTrue((Integer) results.get("Iterations") > 0);
+    Assert.assertTrue((Integer) results.get("Molecules") >= 1);
+  }
+
   @Test
   public void testMinimizeHelp() {
     // Set-up the input arguments for the Biotype script.

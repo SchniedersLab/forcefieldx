@@ -101,7 +101,13 @@ public class LogFormatter extends SimpleFormatter {
     } else {
       message = record.getMessage();
       Object[] objects = record.getParameters();
-      message = MessageFormat.format(message, objects);
+      if (objects != null && objects.length > 0 && message != null) {
+        try {
+          message = MessageFormat.format(message, objects);
+        } catch (Exception e) {
+          // Fall back to original message if MessageFormat parsing fails.
+        }
+      }
     }
 
     if (size > 1) {

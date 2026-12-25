@@ -38,11 +38,15 @@
 package ffx.algorithms.commands;
 
 import ffx.algorithms.cli.AlgorithmsCommand;
+import ffx.crystal.Crystal;
 import ffx.numerics.Potential;
 import ffx.numerics.math.RunningStatistics;
+import ffx.potential.MolecularAssembly;
 import ffx.potential.bonded.Atom;
 import ffx.potential.bonded.Bond;
+import ffx.potential.parameters.AtomType;
 import ffx.potential.parsers.SystemFilter;
+import ffx.potential.utils.MappingCellPreparation;
 import ffx.potential.utils.ProgressiveAlignmentOfCrystals;
 import ffx.utilities.FFXBinding;
 import picocli.CommandLine.Command;
@@ -51,10 +55,17 @@ import picocli.CommandLine.Parameters;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.logging.Level;
 
 import static ffx.utilities.StringUtils.parseAtomRanges;
+import static ffx.utilities.StringUtils.writeAtomRanges;
 import static java.lang.String.format;
 import static org.apache.commons.io.FilenameUtils.concat;
 import static org.apache.commons.io.FilenameUtils.getBaseName;
@@ -95,6 +106,59 @@ public class SuperposeCrystals extends AlgorithmsCommand {
   @Option(names = {"--ws", "--writeSym"}, paramLabel = "false", defaultValue = "false",
       description = "Write the created symmetry operators in the corresponding Properties/Key file.")
   private static boolean writeSym;
+
+  @Option(names = {"--em", "--expandMapping"}, paramLabel = "false", defaultValue = "false",
+      description = "Emit symmetry mappings for all corresponding mates; automatically balance "
+          + "omitted replicate vectors.")
+  private boolean expandMapping;
+
+  @Option(names = {"--emw"}, description = "Prepare mapping cells and write simulation XYZ/properties pairs.")
+  private boolean writeMappingCells;
+
+  @Option(names = {"--ema"}, paramLabel = "distance",
+      description = "Suggest alchemical atoms above this distance cutoff (active only with --em or --emw); use --ih to include hydrogens.")
+  private Double alchemicalDistanceCutoff;
+
+  @Option(names = {"--em1", "--expandMappingReplicates1"}, paramLabel = "l,m,n",
+      split = ",",
+      description = "Unit-cell mapping replicates for the first input polymorph.")
+  private int[] mappingReplicates1;
+
+  @Option(names = {"--em2", "--expandMappingReplicates2"}, paramLabel = "l,m,n",
+      split = ",",
+      description = "Unit-cell mapping replicates for the second input polymorph.")
+  private int[] mappingReplicates2;
+
+  private final List<ProgressiveAlignmentOfCrystals.MappingRecord> mappingsA = new ArrayList<>();
+  private final List<ProgressiveAlignmentOfCrystals.MappingRecord> mappingsB = new ArrayList<>();
+  private final List<ProgressiveAlignmentOfCrystals.MappedAtomPair> atomPairDistances =
+      new ArrayList<>();
+  private String alchemicalSelectionFirst;
+  private String alchemicalSelectionSecond;
+
+  /** Return mappings in input order; A maps input two onto input one. */
+  public ProgressiveAlignmentOfCrystals.MappingResult getMappingResult() {
+    return new ProgressiveAlignmentOfCrystals.MappingResult(mappingsA, mappingsB,
+        atomPairDistances);
+  }
+
+  /**
+   * Return the generated alchemical selection for the first input, or null if --ema was inactive.
+   *
+   * @return First input selection in the format expected by an alchemical-atoms property.
+   */
+  public String getAlchemicalSelectionFirst() {
+    return alchemicalSelectionFirst;
+  }
+
+  /**
+   * Return the generated alchemical selection for the second input, or null if --ema was inactive.
+   *
+   * @return Second input selection in the format expected by an alchemical-atoms property.
+   */
+  public String getAlchemicalSelectionSecond() {
+    return alchemicalSelectionSecond;
+  }
 
   @Option(names = {"--gc", "--gyrationComponents"}, paramLabel = "false", defaultValue = "false",
       description = "Display components for radius of gyration for final clusters.")
@@ -205,14 +269,33 @@ public class SuperposeCrystals extends AlgorithmsCommand {
   @Override
   public SuperposeCrystals run() {
     System.setProperty("vdwterm", "false");
+    mappingsA.clear();
+    mappingsB.clear();
+    atomPairDistances.clear();
+    alchemicalSelectionFirst = null;
+    alchemicalSelectionSecond = null;
 
     if (!init()) {
       return this;
     }
 
+    if (mappingReplicates1 != null) {
+      validateMappingReplicates(mappingReplicates1, "first");
+    }
+    if (mappingReplicates2 != null) {
+      validateMappingReplicates(mappingReplicates2, "second");
+    }
+
     if (filenames == null) {
       logger.info(helpString());
       return this;
+    }
+
+    expandMapping |= writeMappingCells;
+    Double effectiveAlchemicalCutoff = resolveAlchemicalCutoff(alchemicalDistanceCutoff,
+        printSym, printSymOptionSpecified(), expandMapping);
+    if (effectiveAlchemicalCutoff != null) {
+      printSym = effectiveAlchemicalCutoff;
     }
 
     algorithmFunctions.openAll(filenames.get(0));
@@ -246,7 +329,17 @@ public class SuperposeCrystals extends AlgorithmsCommand {
       zPrime2 = zPrime;
     }
 
-    if (printSym < 0 && writeSym || autoSym) {
+    if (expandMapping) {
+      prepareMappingReplicates(baseFilter, targetFilter, numFiles, isSymmetric);
+    }
+    if (mappingReplicates1 == null) {
+      mappingReplicates1 = new int[]{1, 1, 1};
+    }
+    if (mappingReplicates2 == null) {
+      mappingReplicates2 = new int[]{1, 1, 1};
+    }
+
+    if ((printSym < 0 && writeSym || autoSym) && effectiveAlchemicalCutoff == null) {
       logger.info("\n Printing distance for atoms greater than large distance of 10.0 Å");
       printSym = 10.0;
     }
@@ -277,7 +370,7 @@ public class SuperposeCrystals extends AlgorithmsCommand {
 
       if (!excludeAtoms.isEmpty()) {
         List<Integer> alchAtoms = parseAtomRanges("AutoSym", excludeAtoms, nAtomsBase);
-        for (int i = 0; i < nAtomsBase - 1; i++) {
+        for (int i = 0; i < nAtomsBase; i++) {
           if (!alchAtoms.contains(i + 1)) {
             logger.warning(format(" Include Atoms for both:\n %s\n %s.", atomsBase[i].toString(), atomsTarget[i].toString()));
             mapBaseIndices.add(i + 1);
@@ -313,7 +406,18 @@ public class SuperposeCrystals extends AlgorithmsCommand {
         return this;
       }
 
-      for (Atom a : atomsBase) {
+      // Automatic symmetry uses base atom indices to select target atoms. It assumes the
+      // structures have matching atom order; it does not currently enforce order invariance
+      // or perform graph-isomorphic atom mapping. CDK mapping may be practical for small
+      // molecules, but is a more significant challenge for proteins.
+      List<Atom> eligibleAtoms = new ArrayList<>();
+      for (Atom atom : atomsBase) {
+        if (!previouslyIncludedBase.contains(atom)) {
+          eligibleAtoms.add(atom);
+        }
+      }
+
+      for (Atom a : eligibleAtoms) {
         if (previouslyIncludedBase.contains(a)) {
           continue;
         }
@@ -324,66 +428,53 @@ public class SuperposeCrystals extends AlgorithmsCommand {
         for (Integer index : queueIndices) {
           queueAtoms.add(atomsBase[index - 1]);
         }
-
-        if (queueAtoms.size() < 3) {
-          boolean groupFound = false;
-          for (Atom atom : queueAtoms) {
-            Bond[] bonds = atom.getBonds().toArray(new Bond[0]);
-            for (Bond bond : bonds) {
-              Atom atomGrouped = bond.get1_2(atom);
-              for (List<Atom> atomList : smallAtomGroups) {
-                if (atomList.contains(atomGrouped)) {
-                  groupFound = true;
-                  for (Atom atomNeedingGroup : queueAtoms) {
-                    atomList.add(atomNeedingGroup);
-                  }
-                }
-                if (groupFound) {
-                  break;
-                }
-              }
-              if (groupFound) {
-                break;
-              }
-            }
-            if (groupFound) {
-              break;
-            }
-          }
-        } else {
+        if (!queueAtoms.isEmpty()) {
           smallAtomGroups.add(queueAtoms);
         }
       }
 
-      for (int i = 0; i < nAtomsBase; i++) {
-        Atom atom = atomsBase[i];
-        boolean found = false;
-        for (List<Atom> list : smallAtomGroups) {
-          if (list.contains(atom)) {
-            found = true;
-            break;
+      validateAtomGroupCoverage(eligibleAtoms, smallAtomGroups, "Discovered");
+
+      boolean mergedUndersizedGroup;
+      do {
+        IdentityHashMap<Atom, List<Atom>> groupForAtom = new IdentityHashMap<>();
+        for (List<Atom> group : smallAtomGroups) {
+          for (Atom atom : group) {
+            groupForAtom.put(atom, group);
           }
         }
-        if (!found) {
-          boolean groupFound = false;
-          Bond[] bonds = atom.getBonds().toArray(new Bond[0]);
-          for (Bond bond : bonds) {
-            Atom atomGrouped = bond.get1_2(atom);
-            for (List<Atom> atomList : smallAtomGroups) {
-              if (atomList.contains(atomGrouped)) {
-                groupFound = true;
-                atomList.add(atom);
-              }
-              if (groupFound) {
+
+        mergedUndersizedGroup = false;
+        for (int i = 0; i < smallAtomGroups.size(); i++) {
+          List<Atom> undersizedGroup = smallAtomGroups.get(i);
+          if (undersizedGroup.size() >= 3) {
+            continue;
+          }
+
+          List<Atom> neighboringGroup = null;
+          for (Atom atom : undersizedGroup) {
+            for (Bond bond : atom.getBonds()) {
+              List<Atom> bondedGroup = groupForAtom.get(bond.get1_2(atom));
+              if (bondedGroup != null && bondedGroup != undersizedGroup) {
+                neighboringGroup = bondedGroup;
                 break;
               }
             }
-            if (groupFound) {
+            if (neighboringGroup != null) {
               break;
             }
           }
+
+          if (neighboringGroup != null) {
+            neighboringGroup.addAll(undersizedGroup);
+            smallAtomGroups.remove(i);
+            mergedUndersizedGroup = true;
+            break;
+          }
         }
-      }
+      } while (mergedUndersizedGroup);
+
+      validateAtomGroupCoverage(eligibleAtoms, smallAtomGroups, "Consolidated");
 
       StringBuilder sb = new StringBuilder(" Small Groups:\n");
       for (List<Atom> group : smallAtomGroups) {
@@ -407,6 +498,7 @@ public class SuperposeCrystals extends AlgorithmsCommand {
         }
 
         if (excludeAtoms == null || excludeAtoms.isEmpty()) {
+          smallGroupsRMSD.add(0.0);
           continue;
         } else {
           excludeAtomsA = excludeAtoms;
@@ -419,6 +511,9 @@ public class SuperposeCrystals extends AlgorithmsCommand {
 
         ProgressiveAlignmentOfCrystals pac = new ProgressiveAlignmentOfCrystals(baseFilter, targetFilter,
             isSymmetric);
+        pac.setExpandMateMapping(expandMapping);
+        pac.setMappingReplicates(mappingReplicates1, mappingReplicates2);
+        pac.setCollectMappedAtomDistances(effectiveAlchemicalCutoff != null);
         runningStatistics =
             pac.comparisons(numAU, inflationFactor, matchTol, hitTol, zPrime1, zPrime2, excludeAtomsA, excludeAtomsB,
                 alphaCarbons, includeHydrogen, massWeighted, crystalPriority, thorough, saveClusters, save,
@@ -456,6 +551,7 @@ public class SuperposeCrystals extends AlgorithmsCommand {
         acceptedAtoms.clear();
         queuedIndices.clear();
         if (logger.isLoggable(Level.FINE)) {
+          logger.fine(format(" Group %3d with %3d atoms", i, numAtomsInGroup));
           logger.fine(format(" Minimal group number: %3d Size: %3d RMSD: %9.3f", i, numAtomsInGroup, smallGroupsRMSD.get(i)));
         }
         if (!usedGroups.contains(i)) {
@@ -523,6 +619,8 @@ public class SuperposeCrystals extends AlgorithmsCommand {
 
                       ProgressiveAlignmentOfCrystals pac = new ProgressiveAlignmentOfCrystals(baseFilter, targetFilter,
                           isSymmetric);
+                      pac.setExpandMateMapping(expandMapping);
+                      pac.setMappingReplicates(mappingReplicates1, mappingReplicates2);
                       runningStatistics =
                           pac.comparisons(numAU, inflationFactor, matchTol, hitTol, zPrime1, zPrime2, excludeAtomsA, excludeAtomsB,
                               alphaCarbons, includeHydrogen, massWeighted, crystalPriority, thorough, saveClusters, save,
@@ -559,6 +657,8 @@ public class SuperposeCrystals extends AlgorithmsCommand {
           }
         }
       }
+
+      validateAtomIndexGroupCoverage(eligibleAtoms, finalGroups, "Final");
 
       if (logger.isLoggable(Level.FINE)) {
         logger.fine(format(" Final Num Groups: %3d", finalGroups.size()));
@@ -599,11 +699,15 @@ public class SuperposeCrystals extends AlgorithmsCommand {
 
         ProgressiveAlignmentOfCrystals pac = new ProgressiveAlignmentOfCrystals(baseFilter, targetFilter,
             isSymmetric);
+        pac.setExpandMateMapping(expandMapping);
+        pac.setMappingReplicates(mappingReplicates1, mappingReplicates2);
+        pac.setCollectMappedAtomDistances(effectiveAlchemicalCutoff != null);
         runningStatistics =
             pac.comparisons(numAU, inflationFactor, matchTol, hitTol, zPrime1, zPrime2, excludeAtomsA, excludeAtomsB,
                 alphaCarbons, includeHydrogen, massWeighted, crystalPriority, thorough, saveClusters, save,
                 restart, write, machineLearning, inertia, gyrationComponents, linkage, printSym,
                 lowMemory, createFE, writeSym, pacFilename, symOpsA, symOpsB);
+        collectMappingResult(pac);
       }
     } else {
       if (excludeAtoms != null && !excludeAtoms.isEmpty()) {
@@ -612,14 +716,18 @@ public class SuperposeCrystals extends AlgorithmsCommand {
       }
       ProgressiveAlignmentOfCrystals pac = new ProgressiveAlignmentOfCrystals(baseFilter, targetFilter,
           isSymmetric);
+      pac.setExpandMateMapping(expandMapping);
+      pac.setMappingReplicates(mappingReplicates1, mappingReplicates2);
+      pac.setCollectMappedAtomDistances(effectiveAlchemicalCutoff != null);
       runningStatistics =
           pac.comparisons(numAU, inflationFactor, matchTol, hitTol, zPrime1, zPrime2, excludeAtomsA, excludeAtomsB,
               alphaCarbons, includeHydrogen, massWeighted, crystalPriority, thorough, saveClusters, save,
               restart, write, machineLearning, inertia, gyrationComponents, linkage, printSym,
               lowMemory, createFE, writeSym, pacFilename, symOpsA, symOpsB);
+      collectMappingResult(pac);
     }
 
-    if (printSym >= 0.0) {
+    if (printSym >= 0.0 || expandMapping) {
       int finalCharA = symOpsA.length() - 2;
       if (symOpsA.substring(finalCharA).equals("\\\n")) {
         symOpsA.setLength(finalCharA);
@@ -635,6 +743,16 @@ public class SuperposeCrystals extends AlgorithmsCommand {
       }
     }
 
+    if (effectiveAlchemicalCutoff != null) {
+      logAlchemicalSelections(effectiveAlchemicalCutoff);
+    }
+
+    if (writeMappingCells) {
+      ffx.potential.utils.MappingCellWriter.write(
+          baseFilter.getActiveMolecularSystem(), targetFilter.getActiveMolecularSystem(),
+          mappingReplicates1, mappingReplicates2, getMappingResult(),
+          alchemicalSelectionFirst, alchemicalSelectionSecond);
+    }
     baseFilter.closeReader();
     targetFilter.closeReader();
     return this;
@@ -698,8 +816,404 @@ public class SuperposeCrystals extends AlgorithmsCommand {
     }
   }
 
+  private void collectMappingResult(ProgressiveAlignmentOfCrystals pac) {
+    ProgressiveAlignmentOfCrystals.MappingResult mappingResult = pac.getMappingResult();
+    mappingsA.addAll(mappingResult.mappingsA());
+    mappingsB.addAll(mappingResult.mappingsB());
+    atomPairDistances.addAll(mappingResult.atomPairDistances());
+  }
+
+  private void logAlchemicalSelections(double cutoff) {
+    long mappedAtomCount = mappingsA.stream()
+        .mapToLong(mapping -> mapping.firstSelection().length).sum();
+    if (mappedAtomCount != atomPairDistances.size()) {
+      throw new IllegalStateException(format(" Expected %d mapped atom-pair distances but found %d.",
+          mappedAtomCount, atomPairDistances.size()));
+    }
+    AlchemicalSelections selections = selectAlchemicalAtoms(atomPairDistances, cutoff);
+    alchemicalSelectionFirst = selections.firstSelection();
+    alchemicalSelectionSecond = selections.secondSelection();
+
+    StringBuilder separationReport = new StringBuilder(
+        format("\n Mapped atom separations above %.6f Å:\n", cutoff));
+    if (selections.selectedPairs().isEmpty()) {
+      separationReport.append(" No mapped atom pairs exceeded the cutoff.\n");
+    } else {
+      separationReport.append(" First Second      Distance (A)\n");
+      for (ProgressiveAlignmentOfCrystals.MappedAtomPair pair : selections.selectedPairs()) {
+        separationReport.append(format(" %5d %6d %16.6f\n", pair.firstAtomIndex() + 1,
+            pair.secondAtomIndex() + 1, pair.separation()));
+      }
+    }
+    logger.info(separationReport.toString());
+    logger.info(format(" %s:\n alchemical-atoms %s\n %s:\n alchemical-atoms %s",
+        getBaseName(filenames.get(0)), alchemicalSelectionFirst,
+        getBaseName(filenames.get(1)), alchemicalSelectionSecond));
+    if (!includeHydrogen) {
+      logger.info(" Hydrogen atoms are excluded from selection; use --ih to include them.");
+    }
+  }
+
+  static AlchemicalSelections selectAlchemicalAtoms(
+      List<ProgressiveAlignmentOfCrystals.MappedAtomPair> atomPairs, double cutoff) {
+    if (!Double.isFinite(cutoff) || cutoff < 0.0) {
+      throw new IllegalArgumentException(" The alchemical atom selection cutoff must be finite and nonnegative.");
+    }
+    TreeMap<Long, ProgressiveAlignmentOfCrystals.MappedAtomPair> selectedPairs = new TreeMap<>();
+    for (ProgressiveAlignmentOfCrystals.MappedAtomPair pair : atomPairs) {
+      if (pair.separation() > cutoff) {
+        long key = ((long) pair.firstAtomIndex() << Integer.SIZE)
+            | (pair.secondAtomIndex() & 0xFFFF_FFFFL);
+        ProgressiveAlignmentOfCrystals.MappedAtomPair previous = selectedPairs.putIfAbsent(key,
+            pair);
+        if (previous != null && Math.abs(previous.separation() - pair.separation()) > 1.0e-10) {
+          throw new IllegalArgumentException(format(
+              " Conflicting distances were reported for mapped atom pair %d-%d.",
+              pair.firstAtomIndex() + 1, pair.secondAtomIndex() + 1));
+        }
+      }
+    }
+    TreeSet<Integer> firstAtoms = new TreeSet<>();
+    TreeSet<Integer> secondAtoms = new TreeSet<>();
+    for (ProgressiveAlignmentOfCrystals.MappedAtomPair pair : selectedPairs.values()) {
+      firstAtoms.add(pair.firstAtomIndex());
+      secondAtoms.add(pair.secondAtomIndex());
+    }
+    return new AlchemicalSelections(atomSelectionString(firstAtoms), atomSelectionString(secondAtoms),
+        List.copyOf(selectedPairs.values()));
+  }
+
+  private static String atomSelectionString(TreeSet<Integer> atomIndices) {
+    if (atomIndices.isEmpty()) {
+      return "NONE";
+    }
+    return writeAtomRanges(atomIndices.stream().mapToInt(Integer::intValue).toArray());
+  }
+
+  record AlchemicalSelections(String firstSelection, String secondSelection,
+                              List<ProgressiveAlignmentOfCrystals.MappedAtomPair> selectedPairs) {
+    AlchemicalSelections {
+      selectedPairs = List.copyOf(selectedPairs);
+    }
+  }
+
+  private void prepareMappingReplicates(SystemFilter baseFilter, SystemFilter targetFilter,
+                                        int numFiles, boolean isSymmetric) {
+    MolecularAssembly baseAssembly = baseFilter.getActiveMolecularSystem();
+    MolecularAssembly targetAssembly = targetFilter.getActiveMolecularSystem();
+    algorithmFunctions.energy(baseAssembly);
+    algorithmFunctions.energy(targetAssembly);
+
+    Crystal baseCrystal = baseAssembly.getCrystal();
+    Crystal targetCrystal = targetAssembly.getCrystal();
+    int[] lowerBound1 = MappingCellPreparation.lowerBound(baseCrystal);
+    int[] lowerBound2 = MappingCellPreparation.lowerBound(targetCrystal);
+    logIfCutoffUndersized(mappingReplicates1, lowerBound1, "first");
+    logIfCutoffUndersized(mappingReplicates2, lowerBound2, "second");
+
+    if (numFiles != 2 || isSymmetric) {
+      throw new IllegalArgumentException(" Mapping-cell preparation requires two distinct "
+          + "polymorph inputs.");
+    }
+    if (baseFilter.countNumModels() != 1 || targetFilter.countNumModels() != 1) {
+      throw new IllegalArgumentException(" Mapping-cell preparation requires single-frame "
+          + "polymorph inputs.");
+    }
+
+    String excludeFirst = excludeAtomsA;
+    String excludeSecond = excludeAtomsB;
+    if (excludeAtoms != null && !excludeAtoms.isEmpty()) {
+      if (excludeFirst == null || excludeFirst.isEmpty()) {
+        excludeFirst = excludeAtoms;
+      }
+      if (excludeSecond == null || excludeSecond.isEmpty()) {
+        excludeSecond = excludeAtoms;
+      }
+    }
+    int zPrimeFirst = ProgressiveAlignmentOfCrystals.determineZPrime(baseAssembly, excludeFirst,
+        zPrime1, alphaCarbons, includeHydrogen, true);
+    int zPrimeSecond = ProgressiveAlignmentOfCrystals.determineZPrime(targetAssembly, excludeSecond,
+        zPrime2, alphaCarbons, includeHydrogen, false);
+    if ((zPrimeFirst != 1 && zPrimeFirst != 2)
+        || (zPrimeSecond != 1 && zPrimeSecond != 2)) {
+      throw new IllegalArgumentException(format(" Mapping-cell preparation currently supports "
+          + "Z-prime values of 1 or 2 independently (found %d and %d).", zPrimeFirst,
+          zPrimeSecond));
+    }
+    validateMoleculeCorrespondence(baseAssembly, targetAssembly, zPrimeFirst, zPrimeSecond);
+    zPrime1 = zPrimeFirst;
+    zPrime2 = zPrimeSecond;
+    MappingCellPreparation.Result result = MappingCellPreparation.balance(baseCrystal, lowerBound1,
+        mappingReplicates1, zPrimeFirst, targetCrystal, lowerBound2, mappingReplicates2,
+        zPrimeSecond);
+    mappingReplicates1 = result.replicates1();
+    mappingReplicates2 = result.replicates2();
+    int[] zPrimes = {zPrimeFirst, zPrimeSecond};
+    MolecularAssembly[] assemblies = {baseAssembly, targetAssembly};
+    for (int input = 0; input < assemblies.length; input++) {
+      long moleculeCopies = result.moleculeCount() / zPrimes[input];
+      if (result.moleculeCount() % zPrimes[input] != 0
+          || moleculeCopies * assemblies[input].getAtomArray().length > Integer.MAX_VALUE) {
+        throw new IllegalArgumentException(" Expanded simulation atom indices exceed the supported range.");
+      }
+    }
+    logger.info(format("\n Final mapping-cell replicates: first %s, second %s; %d molecules each.",
+        formatReplicates(mappingReplicates1), formatReplicates(mappingReplicates2),
+        result.moleculeCount()));
+    normalizeMappingInput(baseAssembly);
+    normalizeMappingInput(targetAssembly);
+  }
+
+  private static void normalizeMappingInput(MolecularAssembly assembly) {
+    Atom[] atoms = assembly.getAtomArray();
+    double[][] before = new double[atoms.length][3];
+    for (int i = 0; i < atoms.length; i++) {
+      atoms[i].getXYZ(before[i]);
+    }
+    assembly.moveAllIntoUnitCell();
+    int[] molecules = assembly.getMoleculeNumbers();
+    java.util.Set<Integer> reported = new java.util.HashSet<>();
+    for (int i = 0; i < atoms.length; i++) {
+      if (!reported.add(molecules[i])) {
+        continue;
+      }
+      double[] shift = {atoms[i].getX() - before[i][0], atoms[i].getY() - before[i][1],
+          atoms[i].getZ() - before[i][2]};
+      assembly.getCrystal().getUnitCell().toFractionalCoordinates(shift, shift);
+      logger.info(format(" Mapping frame %s molecule %d: lattice translation (% .0f,% .0f,% .0f).",
+          assembly.getFile().getName(), molecules[i] + 1, shift[0], shift[1], shift[2]));
+    }
+  }
+
+  private static void logIfCutoffUndersized(int[] replicates, int[] lowerBound,
+                                            String polymorph) {
+    if (replicates == null) {
+      return;
+    }
+    for (int axis = 0; axis < 3; axis++) {
+      if (replicates[axis] < lowerBound[axis]) {
+        logger.fine(format(" The explicit %s replicate vector %s is below the cutoff-derived "
+            + "minimum %s; keeping the requested cell dimensions.", polymorph,
+            formatReplicates(replicates), formatReplicates(lowerBound)));
+        return;
+      }
+    }
+  }
+
+  private static String formatReplicates(int[] replicates) {
+    return format("(%d,%d,%d)", replicates[0], replicates[1], replicates[2]);
+  }
+
+  private static void validateMoleculeCorrespondence(MolecularAssembly first,
+      MolecularAssembly second, int zPrimeFirst, int zPrimeSecond) {
+    Atom[] atoms1 = first.getAtomArray();
+    Atom[] atoms2 = second.getAtomArray();
+    List<List<Integer>> molecules1 = indexedMolecules(first, zPrimeFirst, "first");
+    List<List<Integer>> molecules2 = indexedMolecules(second, zPrimeSecond, "second");
+    int numberOfMolecularFits = Math.max(zPrimeFirst, zPrimeSecond);
+    for (int fit = 0; fit < numberOfMolecularFits; fit++) {
+      List<Integer> molecule1 = molecules1.get(zPrimeFirst == 1 ? 0 : fit);
+      List<Integer> molecule2 = molecules2.get(zPrimeSecond == 1 ? 0 : fit);
+      validateMolecularFitCorrespondence(atoms1, molecule1, atoms2, molecule2, fit + 1);
+    }
+  }
+
+  private static List<List<Integer>> indexedMolecules(MolecularAssembly assembly, int zPrime,
+      String polymorph) {
+    Atom[] atoms = assembly.getAtomArray();
+    int[] moleculeNumbers = assembly.getMoleculeNumbers();
+    if (moleculeNumbers == null || moleculeNumbers.length != atoms.length) {
+      throw new IllegalArgumentException(format(" Mapping-cell preparation requires molecule "
+          + "indices for the %s input.", polymorph));
+    }
+    Map<Integer, List<Integer>> molecules = new LinkedHashMap<>();
+    for (int atom = 0; atom < atoms.length; atom++) {
+      molecules.computeIfAbsent(moleculeNumbers[atom], key -> new ArrayList<>()).add(atom);
+    }
+    if (molecules.size() != zPrime) {
+      throw new IllegalArgumentException(format(" Mapping-cell preparation expected %d indexed "
+          + "molecules in the %s asymmetric unit, but found %d.", zPrime, polymorph,
+          molecules.size()));
+    }
+    return new ArrayList<>(molecules.values());
+  }
+
+  private static void validateMolecularFitCorrespondence(Atom[] atoms1, List<Integer> molecule1,
+      Atom[] atoms2, List<Integer> molecule2, int pairNumber) {
+    if (molecule1.size() != molecule2.size()) {
+      throw new IllegalArgumentException(format(" Mapping-cell preparation requires matching "
+          + "atom counts for molecular pair %d (found %d and %d).", pairNumber, molecule1.size(),
+          molecule2.size()));
+    }
+    Map<Integer, Integer> localIndices1 = localAtomIndices(atoms1, molecule1);
+    Map<Integer, Integer> localIndices2 = localAtomIndices(atoms2, molecule2);
+    for (int localAtom = 0; localAtom < molecule1.size(); localAtom++) {
+      Atom atom1 = atoms1[molecule1.get(localAtom)];
+      Atom atom2 = atoms2[molecule2.get(localAtom)];
+      if (atom1.getAtomicNumber() != atom2.getAtomicNumber()) {
+        throw new IllegalArgumentException(format(" Mapping-cell preparation requires matching "
+            + "element correspondence at atom %d of molecular pair %d.", localAtom + 1,
+            pairNumber));
+      }
+      AtomType type1 = atom1.getAtomType();
+      AtomType type2 = atom2.getAtomType();
+      if (type1 == null || type2 == null || type1.type != type2.type
+          || type1.atomClass != type2.atomClass) {
+        throw new IllegalArgumentException(format(" Mapping-cell preparation requires matching "
+            + "force-field atom types at atom %d of molecular pair %d.", localAtom + 1,
+            pairNumber));
+      }
+      if (!Double.isFinite(atom1.getX()) || !Double.isFinite(atom1.getY())
+          || !Double.isFinite(atom1.getZ()) || !Double.isFinite(atom2.getX())
+          || !Double.isFinite(atom2.getY()) || !Double.isFinite(atom2.getZ())) {
+        throw new IllegalArgumentException(" Mapping-cell preparation requires finite coordinates.");
+      }
+      java.util.Set<Integer> neighbors1 = localNeighborIndices(atom1, localIndices1, pairNumber,
+          localAtom + 1, "first");
+      java.util.Set<Integer> neighbors2 = localNeighborIndices(atom2, localIndices2, pairNumber,
+          localAtom + 1, "second");
+      if (!neighbors1.equals(neighbors2)) {
+        throw new IllegalArgumentException(format(" Mapping-cell preparation requires matching "
+            + "indexed bonds at atom %d of molecular pair %d.", localAtom + 1, pairNumber));
+      }
+    }
+  }
+
+  private static Map<Integer, Integer> localAtomIndices(Atom[] atoms, List<Integer> molecule) {
+    Map<Integer, Integer> localIndices = new HashMap<>();
+    for (int local = 0; local < molecule.size(); local++) {
+      int globalIndex = atoms[molecule.get(local)].getIndex();
+      if (localIndices.put(globalIndex, local) != null) {
+        throw new IllegalArgumentException(" Mapping-cell preparation found duplicate atom indices.");
+      }
+    }
+    return localIndices;
+  }
+
+  private static java.util.Set<Integer> localNeighborIndices(Atom atom,
+      Map<Integer, Integer> localIndices, int pairNumber, int localAtom, String polymorph) {
+    java.util.Set<Integer> neighbors = new java.util.HashSet<>();
+    for (Bond bond : atom.getBonds()) {
+      Atom neighbor = bond.get1_2(atom);
+      Integer localNeighbor = localIndices.get(neighbor.getIndex());
+      if (localNeighbor == null) {
+        throw new IllegalArgumentException(format(" Mapping-cell preparation found a bond across "
+            + "molecule boundaries at atom %d in molecular pair %d (%s input).", localAtom,
+            pairNumber, polymorph));
+      }
+      neighbors.add(localNeighbor);
+    }
+    return neighbors;
+  }
+
+  private boolean printSymOptionSpecified() {
+    return parseResult != null && (parseResult.hasMatchedOption("--ps")
+        || parseResult.hasMatchedOption("--printSymOp"));
+  }
+
+  static Double resolveAlchemicalCutoff(Double emaCutoff, double psCutoff,
+      boolean psExplicitlySupplied, boolean mappingEnabled) {
+    if (emaCutoff == null || !mappingEnabled) {
+      return null;
+    }
+    if (!Double.isFinite(emaCutoff) || emaCutoff < 0.0) {
+      throw new IllegalArgumentException(" The active --ema cutoff must be finite and nonnegative.");
+    }
+
+    double effectiveCutoff = emaCutoff;
+    if (psExplicitlySupplied) {
+      if (!Double.isFinite(psCutoff) || psCutoff < 0.0) {
+        throw new IllegalArgumentException(" The effective --ps/--ema cutoff must be finite and nonnegative.");
+      }
+      effectiveCutoff = psCutoff;
+      if (psCutoff != emaCutoff) {
+        logger.info(format(" Explicit --ps cutoff %.6f Å overrides --ema cutoff %.6f Å; "
+            + "using %.6f Å for reporting and selection.", psCutoff, emaCutoff, effectiveCutoff));
+      }
+    }
+    return effectiveCutoff;
+  }
+
+  private static void validateMappingReplicates(int[] replicates, String polymorph) {
+    if (replicates == null || replicates.length != 3) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph replicate vector must contain exactly three integers.", polymorph));
+    }
+    long product = 1L;
+    try {
+      for (int replicate : replicates) {
+        if (replicate < 1) {
+          throw new IllegalArgumentException(format(
+              " The %s polymorph replicate dimensions must each be at least 1.", polymorph));
+        }
+        product = Math.multiplyExact(product, (long) replicate);
+      }
+    } catch (ArithmeticException e) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph replicate product exceeds the supported range.", polymorph), e);
+    }
+    if (product > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException(format(
+          " The %s polymorph replicate product exceeds the supported range.", polymorph));
+    }
+  }
+
   @Override
   public List<Potential> getPotentials() {
     return Collections.emptyList();
+  }
+
+  private static void validateAtomGroupCoverage(List<Atom> eligibleAtoms,
+      List<List<Atom>> atomGroups, String stage) {
+    IdentityHashMap<Atom, Integer> atomCounts = new IdentityHashMap<>();
+    for (Atom atom : eligibleAtoms) {
+      if (atomCounts.put(atom, 0) != null) {
+        throw new IllegalStateException(format(" %s eligibility contains atom %d more than once.",
+            stage, atom.getIndex()));
+      }
+    }
+    for (List<Atom> group : atomGroups) {
+      for (Atom atom : group) {
+        Integer count = atomCounts.get(atom);
+        if (count == null) {
+          throw new IllegalStateException(format(" %s group contains ineligible atom %d.",
+              stage, atom.getIndex()));
+        }
+        atomCounts.put(atom, count + 1);
+      }
+    }
+    for (Map.Entry<Atom, Integer> entry : atomCounts.entrySet()) {
+      if (entry.getValue() != 1) {
+        throw new IllegalStateException(format(" %s groups contain atom %d %d times.", stage,
+            entry.getKey().getIndex(), entry.getValue()));
+      }
+    }
+  }
+
+  private static void validateAtomIndexGroupCoverage(List<Atom> eligibleAtoms,
+      List<? extends List<Integer>> atomIndexGroups, String stage) {
+    Map<Integer, Integer> atomCounts = new HashMap<>();
+    for (Atom atom : eligibleAtoms) {
+      if (atomCounts.put(atom.getIndex(), 0) != null) {
+        throw new IllegalStateException(format(" %s eligibility contains atom %d more than once.",
+            stage, atom.getIndex()));
+      }
+    }
+    for (List<Integer> group : atomIndexGroups) {
+      for (Integer atomIndex : group) {
+        Integer count = atomCounts.get(atomIndex);
+        if (count == null) {
+          throw new IllegalStateException(format(" %s group contains ineligible atom %d.", stage,
+              atomIndex));
+        }
+        atomCounts.put(atomIndex, count + 1);
+      }
+    }
+    for (Map.Entry<Integer, Integer> entry : atomCounts.entrySet()) {
+      if (entry.getValue() != 1) {
+        throw new IllegalStateException(format(" %s groups contain atom %d %d times.", stage,
+            entry.getKey(), entry.getValue()));
+      }
+    }
   }
 }

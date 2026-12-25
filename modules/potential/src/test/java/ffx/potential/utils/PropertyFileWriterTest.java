@@ -1,0 +1,136 @@
+// ******************************************************************************
+//
+// Title:       Force Field X.
+// Description: Force Field X - Software for Molecular Biophysics.
+// Copyright:   Copyright (c) Michael J. Schnieders 2001-2026.
+//
+// This file is part of Force Field X.
+//
+// Force Field X is free software; you can redistribute it and/or modify it
+// under the terms of the GNU General Public License version 3 as published by
+// the Free Software Foundation.
+//
+// Force Field X is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// Force Field X; if not, write to the Free Software Foundation, Inc., 59 Temple
+// Place, Suite 330, Boston, MA 02111-1307 USA
+//
+// Linking this library statically or dynamically with other modules is making a
+// combined work based on this library. Thus, the terms and conditions of the
+// GNU General Public License cover the whole combination.
+//
+// As a special exception, the copyright holders of this library give you
+// permission to link this library with independent modules to produce an
+// executable, regardless of the license terms of these independent modules, and
+// to copy and distribute the resulting executable under terms of your choice,
+// provided that you also meet, for each linked independent module, the terms
+// and conditions of the license of that module. An independent module is a
+// module which is not derived from or based on this library. If you modify this
+// library, you may extend this exception to your version of the library, but
+// you are not obligated to do so. If you do not wish to do so, delete this
+// exception statement from your version.
+//
+// ******************************************************************************
+package ffx.potential.utils;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import ffx.potential.utils.PropertyFileWriter.Entry;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+/**
+ * Tests for {@link PropertyFileWriter}: logical-line parsing (comments, separators, continuations), key
+ * normalization, the header comment, and the never-overwrite-or-shadow guarantees.
+ *
+ * @author Michael J. Schnieders
+ * @since 26.0
+ */
+public class PropertyFileWriterTest {
+
+  @Rule public TemporaryFolder folder = new TemporaryFolder();
+
+  @Test
+  public void testKeyNormalizationAndSeparators() {
+    List<Entry> entries = PropertyFileWriter.parse(Arrays.asList("# comment", "! other", "",
+        "a-axis 10.0", "SpaceGroup = P21/c", "ALPHA: 90", "  patch\troy.patch", "flag"));
+    assertFalse(entries.get(0).isProperty());
+    assertFalse(entries.get(1).isProperty());
+    assertFalse(entries.get(2).isProperty());
+    assertEquals("A_AXIS", entries.get(3).key());
+    assertEquals("10.0", entries.get(3).value());
+    assertEquals("a-axis", entries.get(3).rawKey());
+    assertEquals("SPACEGROUP", entries.get(4).key());
+    assertEquals("P21/c", entries.get(4).value());
+    assertEquals("ALPHA", entries.get(5).key());
+    assertEquals("90", entries.get(5).value());
+    assertEquals("PATCH", entries.get(6).key());
+    assertEquals("roy.patch", entries.get(6).value());
+    assertEquals("FLAG", entries.get(7).key());
+    assertEquals("", entries.get(7).value());
+    assertNull(entries.get(0).key());
+  }
+
+  @Test
+  public void testContinuationLinesFormOneEntry() {
+    List<String> lines = Arrays.asList("symop 1-4 1-4 1 0 0\\", "     0 1 0\\", "     0 0 1", "next 1",
+        "even 1 \\\\", "after 2");
+    List<Entry> entries = PropertyFileWriter.parse(lines);
+    assertEquals(4, entries.size());
+    assertEquals("SYMOP", entries.get(0).key());
+    assertEquals(3, entries.get(0).lines().size());
+    assertEquals("1-4 1-4 1 0 00 1 00 0 1", entries.get(0).value());
+    assertEquals("next", entries.get(1).rawKey());
+    // An even number of trailing backslashes does not continue the line.
+    assertEquals(1, entries.get(2).lines().size());
+    assertEquals("after", entries.get(3).rawKey());
+    assertEquals(lines, PropertyFileWriter.toLines(entries));
+  }
+
+  @Test
+  public void testDanglingContinuationAtEndOfFile() {
+    List<Entry> entries = PropertyFileWriter.parse(List.of("key value\\"));
+    assertEquals(1, entries.size());
+    assertEquals("value", entries.get(0).value());
+  }
+
+  @Test
+  public void testGeneratedHeader() {
+    assertEquals("# Generated by Cmd from a.xyz and a.properties; done.",
+        PropertyFileWriter.generatedHeader("Cmd", Path.of("/x/a.xyz"), Path.of("/y/a.properties"), "done."));
+    assertEquals("# Generated by Cmd from a.xyz",
+        PropertyFileWriter.generatedHeader("Cmd", Path.of("a.xyz"), null, null));
+  }
+
+  @Test
+  public void testRequireUnusedStemAndCreateNew() throws IOException {
+    File stem = new File(folder.getRoot(), "mol");
+    PropertyFileWriter.requireUnusedStem(stem);
+    for (String extension : new String[] {".xyz", ".properties", ".prop", ".key"}) {
+      File existing = new File(stem.getPath() + extension);
+      assertTrue(existing.createNewFile());
+      assertThrows(IllegalArgumentException.class, () -> PropertyFileWriter.requireUnusedStem(stem));
+      assertTrue(existing.delete());
+    }
+    Path file = stem.toPath().resolveSibling("mol.properties");
+    PropertyFileWriter.write(file, List.of("a 1", "b 2"));
+    assertEquals(List.of("a 1", "b 2"), Files.readAllLines(file));
+    assertThrows(IOException.class, () -> PropertyFileWriter.write(file, List.of("c 3")));
+    assertEquals(List.of("a 1", "b 2"), Files.readAllLines(file));
+  }
+}

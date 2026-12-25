@@ -38,9 +38,12 @@
 package ffx.potential.commands;
 
 import ffx.potential.cli.PotentialCommand;
+import ffx.potential.MolecularAssembly;
 import ffx.potential.cli.SaveOptions;
 import ffx.potential.parsers.SystemFilter;
 import ffx.potential.utils.PotentialsUtils;
+import ffx.potential.utils.PropertyFileWriter;
+import ffx.potential.utils.PropertyFileWriter.Entry;
 import ffx.utilities.FFXBinding;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
@@ -48,6 +51,11 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 import static org.apache.commons.io.FilenameUtils.getExtension;
 import static org.apache.commons.io.FilenameUtils.getName;
@@ -55,9 +63,23 @@ import static org.apache.commons.io.FilenameUtils.removeExtension;
 
 /**
  * Expand the system to P1 and then save it.
- *
+ * <p>
+ * By default the output follows the Tinker versioning convention ({@code molecule.xyz} becomes
+ * {@code molecule.xyz_2}, then {@code molecule.xyz_3}, ...). Because every version of a structure shares
+ * the same property file (by stem), no property file is written in that case, so the command is
+ * strictly backwards compatible.
+ * <p>
+ * With {@code -o <stem>} the P1 structure is written to {@code <stem>.xyz} together with a new
+ * {@code <stem>.properties} file that carries over the source property file, with the space group set to
+ * P1. The command refuses to run if {@code <stem>.xyz} or a {@code <stem>.properties}, {@code .prop} or
+ * {@code .key} file already exists, so nothing is overwritten. For PDB input, {@code -o} only names the
+ * output PDB file and no property file is written.
+ * <p>
  * Usage:
+ * <br>
  *   ffxc SaveAsP1 [options] &lt;filename&gt;
+ * <br>
+ *   ffxc SaveAsP1 -o molecule.P1 molecule.xyz
  */
 @Command(name = "SaveAsP1", description = " Expand the system to P1 and then save it.")
 public class SaveAsP1 extends PotentialCommand {
@@ -69,6 +91,12 @@ public class SaveAsP1 extends PotentialCommand {
   @Option(names = {"--lmn", "--replicatesVector"}, paramLabel = "", defaultValue = "",
       description = "Dimension of replicates crystal (e.g., \"2,2,2\" for a 2 x 2 x 2).")
   private String lmn = "";
+
+  /** -o or --output Stem of the new P1 file(s). */
+  @Option(names = {"-o", "--output"}, paramLabel = "<stem>", defaultValue = "",
+      description = "Write <stem>.xyz and a new <stem>.properties (source properties with space group P1) "
+          + "instead of versioning the input name; existing files are never overwritten.")
+  private String output = "";
 
   /** The final argument is a PDB or XYZ coordinate file. */
   @Parameters(arity = "1", paramLabel = "file",
@@ -124,16 +152,42 @@ public class SaveAsP1 extends PotentialCommand {
       noReplicate = true;
     }
 
+    String stem = output.trim();
+    boolean named = !stem.isEmpty();
     if (ext.toUpperCase().contains("XYZ")) {
-      File saveLocation = SystemFilter.version(new File(dirString + name + ".xyz"));
+      File saveLocation;
+      File propertyLocation = null;
+      if (named) {
+        stem = stripExtension(stem, ".xyz");
+        File stemFile = resolveStem(dirString, stem);
+        saveLocation = new File(stemFile.getPath() + ".xyz");
+        propertyLocation = new File(stemFile.getPath() + ".properties");
+        PropertyFileWriter.requireUnusedStem(stemFile);
+      } else {
+        saveLocation = SystemFilter.version(new File(dirString + name + ".xyz"));
+      }
       logger.info(" Saving P1 file to: " + saveLocation);
       if (noReplicate) {
         potentialFunctions.saveAsXYZinP1(activeAssembly, saveLocation);
       } else {
         potentialFunctions.saveAsXYZasReplicates(activeAssembly, saveLocation, replicatesVector);
       }
+      if (named && saveLocation.exists()) {
+        writeP1PropertyFile(propertyLocation, new File(filename), activeAssembly, !noReplicate);
+      }
     } else {
-      File saveLocation = SystemFilter.version(new File(dirString + name + ".pdb"));
+      File saveLocation;
+      if (named) {
+        stem = stripExtension(stem, ".pdb");
+        File stemFile = resolveStem(dirString, stem);
+        saveLocation = new File(stemFile.getPath() + ".pdb");
+        if (saveLocation.exists()) {
+          throw new IllegalArgumentException(" SaveAsP1 will not overwrite the existing file " + saveLocation);
+        }
+        logger.info(" No property file is written for PDB output.");
+      } else {
+        saveLocation = SystemFilter.version(new File(dirString + name + ".pdb"));
+      }
       logger.info(" Saving symmetry mates file to: " + saveLocation);
       if (noReplicate) {
         potentialFunctions.saveAsPDBinP1(activeAssembly, saveLocation);
@@ -145,5 +199,76 @@ public class SaveAsP1 extends PotentialCommand {
       }
     }
     return this;
+  }
+
+  /** Remove a trailing (case-insensitive) extension from a user supplied stem. */
+  private static String stripExtension(String stem, String extension) {
+    if (stem.toLowerCase(Locale.ROOT).endsWith(extension)) {
+      return stem.substring(0, stem.length() - extension.length());
+    }
+    return stem;
+  }
+
+  /** Resolve a stem against the output directory unless it is already an absolute path. */
+  private static File resolveStem(String dirString, String stem) {
+    File file = new File(stem);
+    return file.isAbsolute() ? file : new File(dirString + stem);
+  }
+
+  /**
+   * Write the property file for a new P1 structure: the source property file (if any) with the space
+   * group set to P1.
+   *
+   * @param propertyFile  The property file to create.
+   * @param structureFile The input structure, for the header comment.
+   * @param assembly      The assembly, which knows its source property file.
+   * @param replicated    Whether the P1 cell is a replicate (cell keys are then dropped; the cell is
+   *                      taken from the XYZ file).
+   */
+  private void writeP1PropertyFile(File propertyFile, File structureFile, MolecularAssembly assembly,
+      boolean replicated) {
+    Path source = null;
+    List<String> lines;
+    try {
+      source = PropertyFileWriter.sourcePropertyFile(assembly);
+      List<Entry> entries = source == null ? List.of() : PropertyFileWriter.read(source);
+      String header = PropertyFileWriter.generatedHeader("SaveAsP1", structureFile.toPath(), source,
+          "the space group is P1.");
+      lines = p1PropertyLines(entries, header, replicated);
+    } catch (IOException | RuntimeException e) {
+      logger.warning(" The source property file could not be used: " + e.getMessage());
+      lines = p1PropertyLines(List.of(), PropertyFileWriter.generatedHeader("SaveAsP1",
+          structureFile.toPath(), null, "the space group is P1."), replicated);
+    }
+    try {
+      PropertyFileWriter.write(propertyFile.toPath(), lines);
+      logger.info(" Saved P1 property file to: " + propertyFile);
+    } catch (IOException e) {
+      logger.warning(" The property file " + propertyFile + " could not be written: " + e.getMessage());
+    }
+  }
+
+  /**
+   * Convert the entries of a property file to the lines of its P1 equivalent. Any {@code spacegroup}
+   * entry is removed (and the cell parameter entries, when requested), every other entry is kept as is
+   * (including all continuation lines), and {@code spacegroup P1} is appended.
+   *
+   * @param source   Entries of the source property file (may be empty).
+   * @param header   A comment placed first.
+   * @param dropCell Whether to also drop unit cell entries (a-axis, b-axis, ...).
+   * @return The lines of the new property file.
+   */
+  static List<String> p1PropertyLines(List<Entry> source, String header, boolean dropCell) {
+    List<String> lines = new ArrayList<>();
+    lines.add(header);
+    for (Entry entry : source) {
+      if (entry.hasKey(PropertyFileWriter.SPACEGROUP_KEY)
+          || (dropCell && entry.isProperty() && PropertyFileWriter.CELL_KEYS.contains(entry.key()))) {
+        continue;
+      }
+      lines.addAll(entry.lines());
+    }
+    lines.add("spacegroup P1");
+    return lines;
   }
 }

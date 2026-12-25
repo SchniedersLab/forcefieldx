@@ -424,7 +424,7 @@ public class TopologyOptions {
   public void setSecondSystemAlchemistry(MolecularAssembly topology) {
     String alchemicalAtoms2 = getAlchemicalAtoms2();
     String alchemicalResidues2 = getAlchemicalResidues2();
-    AlchemicalOptions.setAlchemicalAtoms(topology, alchemicalAtoms2, alchemicalResidues2);
+    AlchemicalOptions.setAlchemicalAtoms(topology, alchemicalAtoms2, alchemicalResidues2, "--ac2");
   }
 
   /**

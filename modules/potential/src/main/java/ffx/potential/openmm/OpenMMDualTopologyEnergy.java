@@ -90,7 +90,7 @@ public class OpenMMDualTopologyEnergy extends DualTopologyEnergy implements Open
    */
   public OpenMMDualTopologyEnergy(MolecularAssembly topology1, MolecularAssembly topology2,
                                   UnivariateSwitchingFunction switchFunction, Platform requestedPlatform) {
-    super(topology1, topology2, switchFunction);
+    super(rejectSharedCoordinates(topology1, topology2), topology2, switchFunction);
 
     logger.info("\n Initializing an OpenMM Dual Topology System.");
 
@@ -118,6 +118,16 @@ public class OpenMMDualTopologyEnergy extends DualTopologyEnergy implements Open
 
     // Create the Context.
     openMMContext = new OpenMMContext(openMMPlatform, openMMDualTopologySystem, atoms);
+  }
+
+  private static MolecularAssembly rejectSharedCoordinates(MolecularAssembly topology1,
+                                                            MolecularAssembly topology2) {
+    if (isSharedCoordinatesRequested(topology1, topology2)) {
+      String message = " alchemical-shared-coordinates is not supported by OpenMM dual-topology energy.";
+      logger.severe(message);
+      throw new IllegalArgumentException(message);
+    }
+    return topology1;
   }
 
 

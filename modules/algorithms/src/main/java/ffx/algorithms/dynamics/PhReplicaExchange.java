@@ -253,7 +253,7 @@ public class PhReplicaExchange implements Terminatable {
                   parent.getAbsolutePath() + File.separator + i + File.separator + esv.getName());
           backupNeeded = !readESV(checkThisESV, i);
           if (backupNeeded) {
-            logger.warning(" Searching backup esv files.");
+            logger.info(" Searching backup esv files.");
             break;
           }
         }
@@ -325,7 +325,7 @@ public class PhReplicaExchange implements Terminatable {
 
           // Check pH list for duplicates
           if (readPhScale.stream().anyMatch(d -> (Math.abs(d / pHOfRankI - 1) < 0.00001))) {
-            logger.warning(" Duplicate pH value found in file: " + file.getAbsolutePath());
+            logger.info(" Duplicate pH value found in file: " + file.getAbsolutePath());
             readPhScale.clear();
             restartStep = 0;
             return false;
@@ -348,7 +348,7 @@ public class PhReplicaExchange implements Terminatable {
           if (restartStep == 0) {
             restartStep = sum;
           } else if (restartStep != sum) {
-            logger.warning(" Restart received uneven sums from esv file: " + file.getAbsolutePath());
+            logger.info(" Restart received uneven sums from esv file: " + file.getAbsolutePath());
             logger.info(" Restart Step: " + restartStep + "    Found: " + sum);
             restartStep = 0;
             readPhScale.clear();
