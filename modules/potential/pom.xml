@@ -36,7 +36,6 @@
             <argument>ffx.potential.commands.ChainBreaks</argument>
             <argument>ffx.potential.commands.Chat</argument>
             <argument>ffx.potential.commands.Density</argument>
-            <argument>ffx.potential.commands.ANIExternal</argument>
             <argument>ffx.potential.commands.Energy</argument>
             <argument>ffx.potential.commands.ExportQE</argument>
             <argument>ffx.potential.commands.Fasta</argument>
@@ -157,9 +156,19 @@
       <version>${log4j.version}</version>
     </dependency>
     <dependency>
+      <groupId>ai.djl</groupId>
+      <artifactId>api</artifactId>
+      <version>${djl.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>ai.djl.pytorch</groupId>
+      <artifactId>pytorch-engine</artifactId>
+      <version>${djl.version}</version>
+    </dependency>
+    <dependency>
       <groupId>io.github.beehive-lab</groupId>
       <artifactId>jitllm</artifactId>
-      <version>1.0.2-jdk22plus</version>
+      <version>${jitllm.version}</version>
     </dependency>
     <dependency>
       <groupId>io.github.beehive-lab</groupId>
@@ -299,6 +308,11 @@
       <artifactId>guava</artifactId>
       <groupId>com.google.guava</groupId>
       <version>${guava.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <version>${jackson.version}</version>
     </dependency>
     <dependency>
       <artifactId>ciftools-java</artifactId>

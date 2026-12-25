@@ -132,7 +132,6 @@
         <plugin>
           <artifactId>maven-pmd-plugin</artifactId>
           <version>${pmd.version}</version>
-          <inherited>false</inherited>
         </plugin>
         <plugin>
           <artifactId>maven-project-info-reports-plugin</artifactId>
@@ -1006,26 +1005,26 @@
     </profile>
   </profiles>
   <properties>
-    <asciidoc.version>3.2.0</asciidoc.version>
+    <asciidoc.version>3.3.0</asciidoc.version>
     <antlr4.version>4.13.2</antlr4.version>
     <antrun.version>3.2.0</antrun.version>
     <appassembler.version>2.1.0</appassembler.version>
     <assembly.skipAssembly>false</assembly.skipAssembly>
     <assembly.version>3.8.0</assembly.version>
-    <biojava.version>7.3.0</biojava.version>
-    <cdk.version>2.13</cdk.version>
+    <biojava.version>7.5.0</biojava.version>
+    <cdk.version>2.14.1</cdk.version>
     <changes.jira.skip>true</changes.jira.skip>
     <changes.version>2.12.1</changes.version>
     <checkstyle.skip>true</checkstyle.skip>
     <checkstyle.version>3.6.0</checkstyle.version>
-    <ciftools-java.version>8.0.1</ciftools-java.version>
+    <ciftools-java.version>9.0.0</ciftools-java.version>
     <clean.version>3.5.0</clean.version>
     <clover.version>4.4.1</clover.version>
     <commons-beanutils.version>1.11.0</commons-beanutils.version>
     <commons-collections4.version>4.4</commons-collections4.version>
     <commons-configuration2.version>2.15.1</commons-configuration2.version>
     <commons-io.version>2.22.0</commons-io.version>
-    <commons-lang3.version>3.20.0</commons-lang3.version>
+    <commons-lang3.version>3.22.0</commons-lang3.version>
     <commons-math3.version>3.6.1</commons-math3.version>
     <commons-text.version>1.15.0</commons-text.version>
     <!-- Control the source version -->
@@ -1034,25 +1033,29 @@
     <dependency.version>3.11.0</dependency.version>
     <dependencyDetails>false</dependencyDetails>
     <deploy.version>3.2.0</deploy.version>
-    <enforcer.version>3.6.3</enforcer.version>
-    <exec.version>3.6.4</exec.version>
+    <djl.version>0.41.0</djl.version>
+    <enforcer.version>3.7.0</enforcer.version>
+    <exec.version>3.8.0</exec.version>
     <failIfNoTests>false</failIfNoTests>
     <fastutil.version>8.5.12</fastutil.version>
-    <git-commit-id.version>10.0.1</git-commit-id.version>
+    <git-commit-id.version>10.1.1</git-commit-id.version>
     <gmavenplus.version>5.1.0</gmavenplus.version>
-    <graal.version>25.4.4.1.1</graal.version>
-    <groovy-all.version>6.0.0</groovy-all.version>
-    <guava.version>33.7.2-jre</guava.version>
+    <graal.version>25.6.5.1</graal.version>
+    <groovy-all.version>6.0.2</groovy-all.version>
+    <guava.version>33.8.0-jre</guava.version>
     <install.version>3.2.0</install.version>
-    <jacoco.version>0.8.15</jacoco.version>
+    <jackson.version>2.23.1</jackson.version>
+    <jacoco.version>0.8.16</jacoco.version>
     <jacoco.skip>true</jacoco.skip>
     <jar.version>3.5.1</jar.version>
     <jarsigner.version>3.1.0</jarsigner.version>
-    <javaparser.version>3.28.2</javaparser.version>
+    <javaparser.version>3.29.0</javaparser.version>
     <java3d.version>1.7.2</java3d.version>
     <javadoc.version>3.12.0</javadoc.version>
-    <jakarta-xml.version>4.0.5</jakarta-xml.version>
-    <jdepend.version>2.2.1</jdepend.version>
+    <jakarta-xml.version>4.0.6</jakarta-xml.version>
+    <jaxb.version>4.0.10</jaxb.version>
+    <jitllm.version>3.3.0-jdk22plus</jitllm.version>
+    <jdepend.version>2.3.0</jdepend.version>
     <jna.version>5.19.1</jna.version>
     <jogamp-fat.version>2.6.0</jogamp-fat.version>
     <jopenmm.version>8.3.4</jopenmm.version>
@@ -1070,7 +1073,7 @@
     <project-info-reports.version>3.9.0</project-info-reports.version>
     <!-- Setting the source encoding is required for builds that are platform independent. -->
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <properties.version>1.3.1</properties.version>
+    <properties.version>1.5.0</properties.version>
     <!-- Default locations for deploying a release (can be over-ridden by settings.xml) -->
     <release.repo>file:release</release.repo>
     <release.version>3.3.1</release.version>
@@ -1082,19 +1085,19 @@
     <slf4j.version>2.0.20</slf4j.version>
     <!-- Default locations for deploying snapshots (can be over-ridden by settings.xml) -->
     <snapshot.repo>file:lib</snapshot.repo>
-    <source.version>3.4.0</source.version>
-    <spotbugs.version>4.10.4</spotbugs.version>
-    <surefire.version>3.6.0</surefire.version>
+    <source.version>3.5.0</source.version>
+    <spotbugs.version>4.10.5</spotbugs.version>
+    <surefire.version>3.7.0</surefire.version>
     <!-- Control the target JRE version -->
     <targetVersion>25</targetVersion>
     <timestamp>${maven.build.timestamp}</timestamp>
-    <tornado.version>7.0.1-jdk22plus</tornado.version>
+    <tornado.version>8.3.1-jdk22plus</tornado.version>
     <!-- This is the javax.vecmath version used by CDK -->
     <vecmath.version>1.5.2</vecmath.version>
-    <versions.version>2.22.0</versions.version>
+    <versions.version>2.26.0</versions.version>
     <!-- Default locations for deploying the website (can be over-ridden by settings.xml) -->
     <website.repo>file:website</website.repo>
-    <wrapper.version>3.3.4</wrapper.version>
+    <wrapper.version>3.4.0</wrapper.version>
   </properties>
   <reporting>
     <plugins>

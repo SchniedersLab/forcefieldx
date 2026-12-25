@@ -116,6 +116,10 @@ if [ -n "$FFX_STACKSIZE" ]; then
 fi
 
 EXTRA_JVM_ARGUMENTS="-Xms${JVM_MEM} -Xmx${JVM_MEM} -Xss${JVM_SS} --add-modules jdk.incubator.vector"
+EXTRA_JVM_ARGUMENTS="${EXTRA_JVM_ARGUMENTS} -XX:+UnlockExperimentalVMOptions -XX:+UseCompactObjectHeaders"
+EXTRA_JVM_ARGUMENTS="${EXTRA_JVM_ARGUMENTS} --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED"
+EXTRA_JVM_ARGUMENTS="${EXTRA_JVM_ARGUMENTS} --add-exports=java.base/java.lang=ALL-UNNAMED"
+EXTRA_JVM_ARGUMENTS="${EXTRA_JVM_ARGUMENTS} --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-exports=java.desktop/sun.awt=ALL-UNNAMED --add-exports=java.desktop/sun.java2d=ALL-UNNAMED"
 
 if [ -z "$TMPDIR" ]; then
     if [ -z "$TMP" ]; then
@@ -146,12 +150,6 @@ if [ $hasAwkSed ]; then
         echo " Illegal Java version detected (${JVERS}). Please use JDK 25 through 27." 1>&2
     fi
 
-    EXTRA_JVM_ARGUMENTS="${EXTRA_JVM_ARGUMENTS} --sun-misc-unsafe-memory-access=allow --add-opens=java.desktop/java.awt=ALL-UNNAMED --add-exports=java.base/java.lang=ALL-UNNAMED --add-exports=java.desktop/sun.awt=ALL-UNNAMED --add-exports=java.desktop/sun.java2d=ALL-UNNAMED --enable-native-access=ALL-UNNAMED"
-
-    if [ "$JVFIRST" -gt 23 ]; then
-        EXTRA_JVM_ARGUMENTS="${EXTRA_JVM_ARGUMENTS} -XX:+UnlockExperimentalVMOptions -XX:+UseCompactObjectHeaders"
-    fi
- 
     nvccComm='which nvcc'
     hasNVCC=''
     if [ -x "$nvccComm" ]; then
