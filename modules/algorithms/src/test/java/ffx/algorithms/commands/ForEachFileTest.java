@@ -80,7 +80,7 @@ public class ForEachFileTest {
         "Y/deep/dir/Z.xyz");
     File root = folder.getRoot();
 
-    // Everything ending in .xyz, to two levels (the deeper file is not reached).
+    // Everything ending in .xyz, to two directory levels (Z.xyz is three levels down and is not reached).
     assertEquals(new TreeSet<>(List.of("roy.vacuum.xyz", "O22/O22.xyz", "O22/O22.P1.xyz", "Y/Y.xyz",
             "Y/Y.P1.xyz")), names(ForEachFile.select(root, 2, ".*\\.xyz", "")));
 
@@ -96,6 +96,23 @@ public class ForEachFileTest {
     // Exclude the template as well, and include minimized versions.
     assertEquals(new TreeSet<>(List.of("O22/O22.xyz", "O22/O22.xyz_2", "Y/Y.xyz")),
         names(ForEachFile.select(root, 2, ".*\\.xyz(_\\d+)?", "roy\\..*|.*\\.P1\\..*")));
+  }
+
+  /** Level 0 is only the files in the directory itself; each further level adds one directory depth. */
+  @Test
+  public void testRecursionLevels() throws IOException {
+    create("roy.vacuum.xyz", "O22/O22.xyz", "Y/Y.xyz", "Y/deep/Y.deep.xyz", "Y/deep/dir/Z.xyz");
+    File root = folder.getRoot();
+
+    assertEquals(new TreeSet<>(List.of("roy.vacuum.xyz")), names(ForEachFile.select(root, 0, ".*\\.xyz", "")));
+    assertEquals(new TreeSet<>(List.of("roy.vacuum.xyz", "O22/O22.xyz", "Y/Y.xyz")),
+        names(ForEachFile.select(root, 1, ".*\\.xyz", "")));
+    assertEquals(new TreeSet<>(List.of("roy.vacuum.xyz", "O22/O22.xyz", "Y/Y.xyz", "Y/deep/Y.deep.xyz")),
+        names(ForEachFile.select(root, 2, ".*\\.xyz", "")));
+    assertEquals(5, ForEachFile.select(root, 3, ".*\\.xyz", "").size());
+
+    // A negative level behaves like 0.
+    assertEquals(new TreeSet<>(List.of("roy.vacuum.xyz")), names(ForEachFile.select(root, -1, ".*\\.xyz", "")));
   }
 
   @Test

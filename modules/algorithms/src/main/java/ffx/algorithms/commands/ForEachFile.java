@@ -75,7 +75,8 @@ import static org.apache.commons.io.FilenameUtils.normalize;
  * Run an FFX command on a series of files. Parallel Java across nodes is supported.
  * <p>
  * Recursion through the directory structure is supported to a supplied level using the
- * --recurse flag (0 only includes the current directory).
+ * --recurse flag (0 only includes files in the current directory, 1 adds the files in its
+ * subdirectories, and so on).
  * <p>
  * Files can be selected using a regular expression -- the default matches all
  * files (".*").
@@ -349,13 +350,15 @@ public class ForEachFile extends AlgorithmsCommand {
    * exclusion expression.
    *
    * @param directory The directory to search.
-   * @param recurse   The maximum recursion level (0 only includes the directory itself).
+   * @param recurse   The maximum recursion level: 0 only includes files directly in the directory, 1 adds the
+   *                  files in its subdirectories, and so on.
    * @param regex     Regular expression for names to include.
    * @param exclude   Regular expression for names to skip; empty to skip nothing.
    * @return The selected files, in no particular order.
    */
   static List<File> select(File directory, int recurse, String regex, String exclude) {
-    List<File> selected = FileUtils.traverseFiles(directory, recurse, regex);
+    // FileUtils.traverseFiles counts the directory itself as depth 0 and the files in it as depth 1.
+    List<File> selected = FileUtils.traverseFiles(directory, Math.max(recurse, 0) + 1, regex);
     if (exclude != null && !exclude.isEmpty()) {
       Pattern excluded = Pattern.compile(exclude);
       selected.removeIf(file -> excluded.matcher(file.getName()).matches());

@@ -127,7 +127,9 @@ public class FileUtils {
    * Traverse a directory to find files matching the given regex pattern.
    *
    * @param directory   The directory to traverse.
-   * @param maxDepth    Maximum depth to traverse.
+   * @param maxDepth    Maximum depth to traverse, as for {@link Files#walk(Path, int, java.nio.file.FileVisitOption...)}:
+   *                    the directory itself is depth 0, so 1 finds only the files directly in it and 2 also finds
+   *                    the files in its subdirectories.
    * @param filePattern Regular expression pattern to match file names.
    * @return List of matching files.
    */
