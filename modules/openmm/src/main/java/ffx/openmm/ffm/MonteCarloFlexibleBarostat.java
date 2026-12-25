@@ -78,9 +78,9 @@ public class MonteCarloFlexibleBarostat extends Force {
    * @param pressure              default pressure acting on the system, in bar.
    * @param temperature           default temperature at which the system is maintained, in K.
    * @param frequency             frequency, in time steps, at which Monte Carlo pressure changes are attempted; 0
-   *     disables the barostat.
+   *                              disables the barostat.
    * @param scaleMoleculesAsRigid if true, scaling keeps molecules rigid and scales only the center of each; if
-   *     false, every atom is scaled independently.
+   *                              false, every atom is scaled independently.
    */
   public MonteCarloFlexibleBarostat(
       double pressure, double temperature, int frequency, boolean scaleMoleculesAsRigid) {
@@ -98,7 +98,7 @@ public class MonteCarloFlexibleBarostat extends Force {
    *
    * @param context live context of the system; must not be null.
    * @return new six-element array in the order XX, YY, ZZ, XY, XZ, YZ; the header states no unit, and this class
-   *     documents it as bar, the unit of the barostat pressure.
+   * documents it as bar, the unit of the barostat pressure.
    * @throws NullPointerException if {@code context} is null.
    */
   public double[] computeCurrentPressure(Context context) {

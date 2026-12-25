@@ -86,12 +86,12 @@ public class VdwForce extends Force {
   /**
    * Add per-particle van der Waals parameters.
    *
-   * @param parentIndex parent particle index.
-   * @param sigma van der Waals sigma in nanometers.
-   * @param epsilon van der Waals well depth in kilojoules per mole.
+   * @param parentIndex     parent particle index.
+   * @param sigma           van der Waals sigma in nanometers.
+   * @param epsilon         van der Waals well depth in kilojoules per mole.
    * @param reductionFactor fraction of the parent-to-particle distance for the interaction site.
-   * @param isAlchemical whether this particle is alchemical.
-   * @param scaleFactor dimensionless scale applied to interactions involving this particle.
+   * @param isAlchemical    whether this particle is alchemical.
+   * @param scaleFactor     dimensionless scale applied to interactions involving this particle.
    * @return index of the added particle.
    */
   public int addParticle(int parentIndex, double sigma, double epsilon, double reductionFactor,
@@ -103,12 +103,12 @@ public class VdwForce extends Force {
   /**
    * Add per-particle van der Waals parameters using the legacy integer boolean representation.
    *
-   * @param parentIndex parent particle index.
-   * @param sigma van der Waals sigma in nanometers.
-   * @param epsilon van der Waals well depth in kilojoules per mole.
+   * @param parentIndex     parent particle index.
+   * @param sigma           van der Waals sigma in nanometers.
+   * @param epsilon         van der Waals well depth in kilojoules per mole.
    * @param reductionFactor fraction of the parent-to-particle distance for the interaction site.
-   * @param isAlchemical nonzero when this particle is alchemical.
-   * @param scaleFactor dimensionless scale applied to interactions involving this particle.
+   * @param isAlchemical    nonzero when this particle is alchemical.
+   * @param scaleFactor     dimensionless scale applied to interactions involving this particle.
    * @return index of the added particle.
    */
   public int addParticle(int parentIndex, double sigma, double epsilon, double reductionFactor,
@@ -119,11 +119,11 @@ public class VdwForce extends Force {
   /**
    * Add a particle using type-based parameters.
    *
-   * @param parentIndex parent particle index.
-   * @param typeIndex particle type index.
+   * @param parentIndex     parent particle index.
+   * @param typeIndex       particle type index.
    * @param reductionFactor dimensionless fraction of the parent-to-particle distance for the interaction site.
-   * @param isAlchemical whether this particle is alchemical.
-   * @param scaleFactor dimensionless scale applied to interactions involving this particle.
+   * @param isAlchemical    whether this particle is alchemical.
+   * @param scaleFactor     dimensionless scale applied to interactions involving this particle.
    * @return index of the added particle.
    */
   public int addParticle(int parentIndex, int typeIndex, double reductionFactor,
@@ -135,11 +135,11 @@ public class VdwForce extends Force {
   /**
    * Add a particle using type-based parameters and the legacy integer boolean representation.
    *
-   * @param parentIndex parent particle index.
-   * @param typeIndex particle type index.
+   * @param parentIndex     parent particle index.
+   * @param typeIndex       particle type index.
    * @param reductionFactor dimensionless fraction of the parent-to-particle distance for the interaction site.
-   * @param isAlchemical nonzero when this particle is alchemical.
-   * @param scaleFactor dimensionless scale applied to interactions involving this particle.
+   * @param isAlchemical    nonzero when this particle is alchemical.
+   * @param scaleFactor     dimensionless scale applied to interactions involving this particle.
    * @return index of the added particle.
    */
   public int addParticle(int parentIndex, int typeIndex, double reductionFactor,
@@ -150,7 +150,7 @@ public class VdwForce extends Force {
   /**
    * Add a particle type.
    *
-   * @param sigma sigma for particles of this type, in nanometers.
+   * @param sigma   sigma for particles of this type, in nanometers.
    * @param epsilon well depth for particles of this type, in kilojoules per mole.
    * @return index of the added type.
    */
@@ -161,9 +161,9 @@ public class VdwForce extends Force {
   /**
    * Add a pair-specific override for two particle types.
    *
-   * @param type1 first particle type.
-   * @param type2 second particle type.
-   * @param sigma pair sigma in nanometers.
+   * @param type1   first particle type.
+   * @param type2   second particle type.
+   * @param sigma   pair sigma in nanometers.
    * @param epsilon pair well depth in kilojoules per mole.
    * @return index of the added type pair.
    */
@@ -459,7 +459,7 @@ public class VdwForce extends Force {
    * Replace the exclusions for one particle.
    *
    * @param particleIndex particle index.
-   * @param exclusions excluded particle indices.
+   * @param exclusions    excluded particle indices.
    * @throws NullPointerException if {@code exclusions} is null.
    */
   public void setParticleExclusions(int particleIndex, IntArray exclusions) {
@@ -470,14 +470,14 @@ public class VdwForce extends Force {
   /**
    * Replace the parameters for a particle.
    *
-   * @param particleIndex particle index.
-   * @param parentIndex parent particle index.
-   * @param sigma van der Waals sigma in nanometers.
-   * @param epsilon van der Waals well depth in kilojoules per mole.
+   * @param particleIndex   particle index.
+   * @param parentIndex     parent particle index.
+   * @param sigma           van der Waals sigma in nanometers.
+   * @param epsilon         van der Waals well depth in kilojoules per mole.
    * @param reductionFactor dimensionless interaction-site reduction factor.
-   * @param isAlchemical whether this particle is alchemical.
-   * @param typeIndex particle type, or -1 when specified per particle.
-   * @param scaleFactor dimensionless scale applied to interactions involving this particle.
+   * @param isAlchemical    whether this particle is alchemical.
+   * @param typeIndex       particle type, or -1 when specified per particle.
+   * @param scaleFactor     dimensionless scale applied to interactions involving this particle.
    */
   public void setParticleParameters(int particleIndex, int parentIndex, double sigma, double epsilon,
                                     double reductionFactor, boolean isAlchemical, int typeIndex,
@@ -490,14 +490,14 @@ public class VdwForce extends Force {
   /**
    * Replace particle parameters using the legacy integer boolean representation.
    *
-   * @param particleIndex particle index.
-   * @param parentIndex parent particle index.
-   * @param sigma van der Waals sigma in nanometers.
-   * @param epsilon van der Waals well depth in kilojoules per mole.
+   * @param particleIndex   particle index.
+   * @param parentIndex     parent particle index.
+   * @param sigma           van der Waals sigma in nanometers.
+   * @param epsilon         van der Waals well depth in kilojoules per mole.
    * @param reductionFactor dimensionless interaction-site reduction factor.
-   * @param isAlchemical nonzero if this particle is alchemical.
-   * @param typeIndex particle type index, or -1 when parameters are specified per particle.
-   * @param scaleFactor dimensionless scale applied to interactions involving this particle.
+   * @param isAlchemical    nonzero if this particle is alchemical.
+   * @param typeIndex       particle type index, or -1 when parameters are specified per particle.
+   * @param scaleFactor     dimensionless scale applied to interactions involving this particle.
    */
   public void setParticleParameters(int particleIndex, int parentIndex, double sigma, double epsilon,
                                     double reductionFactor, int isAlchemical, int typeIndex,
@@ -510,8 +510,8 @@ public class VdwForce extends Force {
    * Replace parameters for a particle type.
    *
    * @param typeIndex particle type index.
-   * @param sigma type sigma in nanometers.
-   * @param epsilon type well depth in kilojoules per mole.
+   * @param sigma     type sigma in nanometers.
+   * @param epsilon   type well depth in kilojoules per mole.
    */
   public void setParticleTypeParameters(int typeIndex, double sigma, double epsilon) {
     OpenMMNative.OpenMM_AmoebaVdwForce_setParticleTypeParameters(getPointer(), typeIndex,
@@ -559,10 +559,10 @@ public class VdwForce extends Force {
    * Replace parameters for a type-pair override.
    *
    * @param pairIndex type-pair index.
-   * @param type1 first particle type.
-   * @param type2 second particle type.
-   * @param sigma pair sigma in nanometers.
-   * @param epsilon pair well depth in kilojoules per mole.
+   * @param type1     first particle type.
+   * @param type2     second particle type.
+   * @param sigma     pair sigma in nanometers.
+   * @param epsilon   pair well depth in kilojoules per mole.
    */
   public void setTypePairParameters(int pairIndex, int type1, int type2, double sigma,
                                     double epsilon) {
@@ -607,13 +607,13 @@ public class VdwForce extends Force {
   /**
    * Per-particle AMOEBA van der Waals parameters.
    *
-   * @param parentIndex parent particle index.
-   * @param sigma van der Waals sigma in nanometers.
-   * @param epsilon well depth in kilojoules per mole.
+   * @param parentIndex     parent particle index.
+   * @param sigma           van der Waals sigma in nanometers.
+   * @param epsilon         well depth in kilojoules per mole.
    * @param reductionFactor dimensionless fraction locating the interaction site from the parent.
-   * @param isAlchemical whether the particle participates in alchemical changes.
-   * @param typeIndex particle type index, or -1 when per-particle parameters are used.
-   * @param scaleFactor dimensionless scale on interactions involving this particle.
+   * @param isAlchemical    whether the particle participates in alchemical changes.
+   * @param typeIndex       particle type index, or -1 when per-particle parameters are used.
+   * @param scaleFactor     dimensionless scale on interactions involving this particle.
    */
   public record ParticleParameters(int parentIndex, double sigma, double epsilon,
                                    double reductionFactor, boolean isAlchemical, int typeIndex,
@@ -623,7 +623,7 @@ public class VdwForce extends Force {
   /**
    * Parameters for one particle type.
    *
-   * @param sigma type sigma in nanometers.
+   * @param sigma   type sigma in nanometers.
    * @param epsilon type well depth in kilojoules per mole.
    */
   public record TypeParameters(double sigma, double epsilon) {
@@ -632,9 +632,9 @@ public class VdwForce extends Force {
   /**
    * Parameters for one pair-specific type override.
    *
-   * @param type1 first particle type index.
-   * @param type2 second particle type index.
-   * @param sigma pair sigma in nanometers.
+   * @param type1   first particle type index.
+   * @param type2   second particle type index.
+   * @param sigma   pair sigma in nanometers.
    * @param epsilon pair well depth in kilojoules per mole.
    */
   public record TypePairParameters(int type1, int type2, double sigma, double epsilon) {

@@ -63,16 +63,17 @@ public class CustomExternalForce extends Force {
   /**
    * Snapshot of a selected particle and its per-particle values.
    *
-   * @param particle particle index
+   * @param particle   particle index
    * @param parameters copied values in declaration order
    */
-  public record ParticleParameters(int particle, double[] parameters) {}
+  public record ParticleParameters(int particle, double[] parameters) {
+  }
 
   /**
    * Create an external force from an OpenMM custom expression.
    *
    * @param energy expression evaluated per particle; coordinates {@code x}, {@code y}, and
-   *     {@code z} are in nm
+   *               {@code z} are in nm
    */
   public CustomExternalForce(String energy) {
     super(create(energy));
@@ -81,7 +82,7 @@ public class CustomExternalForce extends Force {
   /**
    * Declare an expression-wide parameter and its default for newly created contexts.
    *
-   * @param name expression parameter name
+   * @param name         expression parameter name
    * @param defaultValue initial value, with units chosen consistently with the expression
    * @return index assigned to the declaration
    */
@@ -94,9 +95,9 @@ public class CustomExternalForce extends Force {
   /**
    * Add a selected particle and all its per-particle values.
    *
-   * @param particle particle index
+   * @param particle   particle index
    * @param parameters values in declaration order, copied during this call; length must equal
-   *     {@link #getNumPerParticleParameters()}
+   *                   {@link #getNumPerParticleParameters()}
    * @return index assigned to the selected particle
    */
   public int addParticle(int particle, double[] parameters) {
@@ -108,7 +109,7 @@ public class CustomExternalForce extends Force {
   /**
    * Add a selected particle using a caller-owned native parameter array borrowed for this call.
    *
-   * @param particle particle index
+   * @param particle   particle index
    * @param parameters values in declaration order, one for every declared per-particle parameter
    * @return index assigned to the selected particle
    */
@@ -129,42 +130,56 @@ public class CustomExternalForce extends Force {
             getPointer(), value));
   }
 
-  /** Destroy the native force and release its owned resources. */
+  /**
+   * Destroy the native force and release its owned resources.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_CustomExternalForce_destroy);
   }
 
-  /** @return Java copy of the current energy expression. */
+  /**
+   * @return Java copy of the current energy expression.
+   */
   public String getEnergyFunction() {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomExternalForce_getEnergyFunction(getPointer()));
   }
 
-  /** @param index global-parameter index
-   *  @return default value for contexts created after this setting */
+  /**
+   * @param index global-parameter index
+   * @return default value for contexts created after this setting
+   */
   public double getGlobalParameterDefaultValue(int index) {
     return OpenMMNative.OpenMM_CustomExternalForce_getGlobalParameterDefaultValue(getPointer(), index);
   }
 
-  /** @param index global-parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index global-parameter index
+   * @return copied parameter name
+   */
   public String getGlobalParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomExternalForce_getGlobalParameterName(getPointer(), index));
   }
 
-  /** @return number of declared global parameters */
+  /**
+   * @return number of declared global parameters
+   */
   public int getNumGlobalParameters() {
     return OpenMMNative.OpenMM_CustomExternalForce_getNumGlobalParameters(getPointer());
   }
 
-  /** @return number of particles selected for this external force */
+  /**
+   * @return number of particles selected for this external force
+   */
   public int getNumParticles() {
     return OpenMMNative.OpenMM_CustomExternalForce_getNumParticles(getPointer());
   }
 
-  /** @return number of declarations and required values per selected particle */
+  /**
+   * @return number of declarations and required values per selected particle
+   */
   public int getNumPerParticleParameters() {
     return OpenMMNative.OpenMM_CustomExternalForce_getNumPerParticleParameters(getPointer());
   }
@@ -186,31 +201,42 @@ public class CustomExternalForce extends Force {
     }
   }
 
-  /** @param index per-particle parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index per-particle parameter index
+   * @return copied parameter name
+   */
   public String getPerParticleParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomExternalForce_getPerParticleParameterName(getPointer(), index));
   }
 
-  /** Replace the expression; contexts must be recreated to use the new expression.
-   * @param energy expression in which particle coordinates are in nm */
+  /**
+   * Replace the expression; contexts must be recreated to use the new expression.
+   *
+   * @param energy expression in which particle coordinates are in nm
+   */
   public void setEnergyFunction(String energy) {
     OpenMMStrings.withUtf8String(energy,
         value -> OpenMMNative.OpenMM_CustomExternalForce_setEnergyFunction(getPointer(), value));
   }
 
-  /** Set the default for future contexts, not the current value in existing contexts.
-   * @param index global-parameter index
-   * @param defaultValue new default value */
+  /**
+   * Set the default for future contexts, not the current value in existing contexts.
+   *
+   * @param index        global-parameter index
+   * @param defaultValue new default value
+   */
   public void setGlobalParameterDefaultValue(int index, double defaultValue) {
     OpenMMNative.OpenMM_CustomExternalForce_setGlobalParameterDefaultValue(
         getPointer(), index, defaultValue);
   }
 
-  /** Rename a declared global parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a declared global parameter; existing contexts are not reconfigured.
+   *
    * @param index global-parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setGlobalParameterName(int index, String name) {
     OpenMMStrings.withUtf8String(name,
         value -> OpenMMNative.OpenMM_CustomExternalForce_setGlobalParameterName(
@@ -220,8 +246,8 @@ public class CustomExternalForce extends Force {
   /**
    * Replace a selected particle's index and all per-particle values.
    *
-   * @param index selected-particle list index
-   * @param particle replacement particle index
+   * @param index      selected-particle list index
+   * @param particle   replacement particle index
    * @param parameters replacement values in declaration order, copied during the call
    */
   public void setParticleParameters(int index, int particle, double[] parameters) {
@@ -233,8 +259,8 @@ public class CustomExternalForce extends Force {
   /**
    * Replace one selected particle from a caller-owned native array borrowed for this call.
    *
-   * @param index selected-particle list index
-   * @param particle replacement particle index
+   * @param index      selected-particle list index
+   * @param particle   replacement particle index
    * @param parameters replacement values in declaration order
    */
   public void setParticleParameters(int index, int particle, DoubleArray parameters) {
@@ -242,9 +268,12 @@ public class CustomExternalForce extends Force {
         getPointer(), index, particle, parameters.getPointer());
   }
 
-  /** Rename a declared per-particle parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a declared per-particle parameter; existing contexts are not reconfigured.
+   *
    * @param index per-particle parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setPerParticleParameterName(int index, String name) {
     OpenMMStrings.withUtf8String(name,
         value -> OpenMMNative.OpenMM_CustomExternalForce_setPerParticleParameterName(
@@ -255,8 +284,8 @@ public class CustomExternalForce extends Force {
    * Apply supported per-particle value changes in a context.
    *
    * @param context context containing this force; no-op if it has no native context pointer.
-   *     Changes to expression, selection topology, declarations, and global defaults are not
-   *     propagated by this operation.
+   *                Changes to expression, selection topology, declarations, and global defaults are not
+   *                propagated by this operation.
    */
   public void updateParametersInContext(Context context) {
     CustomForceParameters.updateContext(context,
@@ -264,7 +293,9 @@ public class CustomExternalForce extends Force {
             getPointer(), value));
   }
 
-  /** @return whether this force reports use of periodic boundary conditions. */
+  /**
+   * @return whether this force reports use of periodic boundary conditions.
+   */
   @Override
   public boolean usesPeriodicBoundaryConditions() {
     return OpenMMBooleans.fromNative(

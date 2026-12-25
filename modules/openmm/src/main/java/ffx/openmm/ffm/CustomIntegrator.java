@@ -92,9 +92,9 @@ public class CustomIntegrator extends Integrator {
    *
    * @param type       native computation-type integer, as listed above.
    * @param variable   variable the step stores its result into; the header says this is an empty string if the step
-   *     stores no result.
+   *                   stores no result.
    * @param expression expression the step evaluates; the header says this is an empty string if the step evaluates no
-   *     expression.
+   *                   expression.
    */
   public record ComputationStep(int type, String variable, String expression) {
   }
@@ -203,7 +203,7 @@ public class CustomIntegrator extends Integrator {
    * @param name     function name as it appears in expressions.
    * @param function live tabulated function to add; must not be null.
    * @return index of the function that was added.
-   * @throws NullPointerException if {@code function} is null.
+   * @throws NullPointerException  if {@code function} is null.
    * @throws IllegalStateException if the function or this integrator has been destroyed.
    */
   public int addTabulatedFunction(String name, TabulatedFunction function) {
@@ -228,7 +228,7 @@ public class CustomIntegrator extends Integrator {
    * Begin an "if" block. Steps up to the matching {@link #endBlock()} execute only if the condition is true.
    *
    * @param condition expression with a comparison operator ({@code =}, {@code <}, {@code >}, {@code !=}, {@code <=} or
-   *     {@code >=}) involving only global variables.
+   *                  {@code >=}) involving only global variables.
    * @return index of the computation step that was added.
    */
   public int beginIfBlock(String condition) {

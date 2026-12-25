@@ -152,7 +152,7 @@ public class Vec3Array extends OpenMMHandle {
    * @param values non-null packed vector components, with three values per vector.
    * @return new owned vector array; the caller must close or destroy it.
    * @throws IllegalArgumentException if {@code values.length} is not divisible by three.
-   * @throws NullPointerException if {@code values} is null.
+   * @throws NullPointerException     if {@code values} is null.
    */
   public static Vec3Array toVec3Array(double[] values) {
     if (values.length % 3 != 0) {

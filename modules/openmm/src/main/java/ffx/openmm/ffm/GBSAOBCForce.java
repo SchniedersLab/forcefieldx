@@ -122,7 +122,7 @@ public class GBSAOBCForce extends Force {
    * i'th particle.
    *
    * @param charge        particle charge, in units of the proton charge; must match the charge in the
-   *     {@link NonbondedForce}.
+   *                      {@link NonbondedForce}.
    * @param radius        GBSA radius of the particle, in nm.
    * @param scalingFactor OBC scaling factor for the particle (dimensionless).
    * @return index of the particle that was added.
@@ -300,7 +300,7 @@ public class GBSAOBCForce extends Force {
    * reinitializing it. Only particle parameters are updated; see the class description for what cannot change.
    *
    * @param context live context created from a system containing this force; must not be null.
-   * @throws NullPointerException if {@code context} is null.
+   * @throws NullPointerException  if {@code context} is null.
    * @throws IllegalStateException if this force or the context has been destroyed.
    */
   public void updateParametersInContext(Context context) {

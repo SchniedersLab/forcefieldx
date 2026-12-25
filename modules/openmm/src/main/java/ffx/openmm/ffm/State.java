@@ -113,7 +113,7 @@ public class State extends OpenMMHandle {
    * handle becomes invalid when this state is destroyed.</p>
    *
    * @return borrowed {@code OpenMM_ParameterArray} handle, valid only while this state remains
-   *         alive.
+   * alive.
    */
   public MemorySegment getEnergyParameterDerivatives() {
     return OpenMMNative.OpenMM_State_getEnergyParameterDerivatives(getPointer());
@@ -127,7 +127,7 @@ public class State extends OpenMMHandle {
    * becomes invalid when this state is destroyed.</p>
    *
    * @return borrowed {@code OpenMM_ParameterArray} handle, valid only while this state remains
-   *         alive.
+   * alive.
    */
   public MemorySegment getParameters() {
     return OpenMMNative.OpenMM_State_getParameters(getPointer());

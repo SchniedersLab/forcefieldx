@@ -185,7 +185,7 @@ public class VariableLangevinIntegrator extends Integrator {
    *
    * @param steps number of time steps to take.
    *
-   * <p>This overrides {@link Integrator#step(int)} with the variable-Langevin native step call.</p>
+   *              <p>This overrides {@link Integrator#step(int)} with the variable-Langevin native step call.</p>
    */
   @Override
   public void step(int steps) {

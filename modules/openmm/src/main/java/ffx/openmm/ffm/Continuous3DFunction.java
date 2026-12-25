@@ -59,17 +59,17 @@ public class Continuous3DFunction extends TabulatedFunction {
    * The values array is copied to native storage and must contain
    * {@code xsize*ysize*zsize} values in x-fastest order.
    *
-   * @param values table values in x-fastest order,
-   *     {@code values[i + xsize*j + xsize*ysize*k] = f(x_i,y_j,z_k)}
-   * @param xsize number of table points along x
-   * @param ysize number of table points along y
-   * @param zsize number of table points along z
-   * @param xmin x coordinate of the first x table point
-   * @param xmax x coordinate of the last x table point
-   * @param ymin y coordinate of the first y table point
-   * @param ymax y coordinate of the last y table point
-   * @param zmin z coordinate of the first z table point
-   * @param zmax z coordinate of the last z table point
+   * @param values   table values in x-fastest order,
+   *                 {@code values[i + xsize*j + xsize*ysize*k] = f(x_i,y_j,z_k)}
+   * @param xsize    number of table points along x
+   * @param ysize    number of table points along y
+   * @param zsize    number of table points along z
+   * @param xmin     x coordinate of the first x table point
+   * @param xmax     x coordinate of the last x table point
+   * @param ymin     y coordinate of the first y table point
+   * @param ymax     y coordinate of the last y table point
+   * @param zmin     z coordinate of the first z table point
+   * @param zmax     z coordinate of the last z table point
    * @param periodic whether the native function treats the interpolated function as periodic
    */
   public Continuous3DFunction(double[] values, int xsize, int ysize, int zsize, double xmin,
@@ -77,7 +77,9 @@ public class Continuous3DFunction extends TabulatedFunction {
     super(create(values, xsize, ysize, zsize, xmin, xmax, ymin, ymax, zmin, zmax, periodic));
   }
 
-  /** Destroy the native continuous function. */
+  /**
+   * Destroy the native continuous function.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_Continuous3DFunction_destroy);
@@ -87,7 +89,7 @@ public class Continuous3DFunction extends TabulatedFunction {
    * Get the current table values, dimensions, and bounds as Java-owned copies.
    *
    * @return copied parameters; values use x-fastest order,
-   *     {@code values[i + xsize*j + xsize*ysize*k] = f(x_i,y_j,z_k)}
+   * {@code values[i + xsize*j + xsize*ysize*k] = f(x_i,y_j,z_k)}
    */
   public Parameters getFunctionParameters() {
     try (Arena arena = Arena.ofConfined(); DoubleArray values = new DoubleArray(0)) {
@@ -111,15 +113,15 @@ public class Continuous3DFunction extends TabulatedFunction {
    * {@code xsize*ysize*zsize} values in x-fastest order.
    *
    * @param values table values with x varying fastest, then y, then z
-   * @param xsize number of table points along x
-   * @param ysize number of table points along y
-   * @param zsize number of table points along z
-   * @param xmin x coordinate of the first x table point
-   * @param xmax x coordinate of the last x table point
-   * @param ymin y coordinate of the first y table point
-   * @param ymax y coordinate of the last y table point
-   * @param zmin z coordinate of the first z table point
-   * @param zmax z coordinate of the last z table point
+   * @param xsize  number of table points along x
+   * @param ysize  number of table points along y
+   * @param zsize  number of table points along z
+   * @param xmin   x coordinate of the first x table point
+   * @param xmax   x coordinate of the last x table point
+   * @param ymin   y coordinate of the first y table point
+   * @param ymax   y coordinate of the last y table point
+   * @param zmin   z coordinate of the first z table point
+   * @param zmax   z coordinate of the last z table point
    */
   public void setFunctionParameters(double[] values, int xsize, int ysize, int zsize, double xmin,
                                     double xmax, double ymin, double ymax, double zmin, double zmax) {
@@ -133,15 +135,15 @@ public class Continuous3DFunction extends TabulatedFunction {
    * Copied parameters defining a three-dimensional continuous function.
    *
    * @param values Java-owned copy of the table values, with x varying fastest
-   * @param xsize number of table points along x
-   * @param ysize number of table points along y
-   * @param zsize number of table points along z
-   * @param xmin x coordinate of the first x table point
-   * @param xmax x coordinate of the last x table point
-   * @param ymin y coordinate of the first y table point
-   * @param ymax y coordinate of the last y table point
-   * @param zmin z coordinate of the first z table point
-   * @param zmax z coordinate of the last z table point
+   * @param xsize  number of table points along x
+   * @param ysize  number of table points along y
+   * @param zsize  number of table points along z
+   * @param xmin   x coordinate of the first x table point
+   * @param xmax   x coordinate of the last x table point
+   * @param ymin   y coordinate of the first y table point
+   * @param ymax   y coordinate of the last y table point
+   * @param zmin   z coordinate of the first z table point
+   * @param zmax   z coordinate of the last z table point
    */
   public record Parameters(double[] values, int xsize, int ysize, int zsize, double xmin, double xmax,
                            double ymin, double ymax, double zmin, double zmax) {

@@ -179,7 +179,9 @@ public class HippoNonbondedForce extends Force {
     }
   }
 
-  /** Release the native force owned by this façade. */
+  /**
+   * Release the native force owned by this façade.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_HippoNonbondedForce_destroy);
@@ -259,7 +261,7 @@ public class HippoNonbondedForce extends Force {
    *
    * @param context Context at which induced dipoles are evaluated.
    * @param dipoles destination native vector array, sized for the force's particles; each vector
-   *     is an induced dipole in elementary-charge nanometers.
+   *                is an induced dipole in elementary-charge nanometers.
    * @throws NullPointerException if either argument is null.
    */
   public void getInducedDipoles(Context context, Vec3Array dipoles) {
@@ -272,7 +274,7 @@ public class HippoNonbondedForce extends Force {
    *
    * @param context Context providing particle positions and local-frame transforms.
    * @param dipoles destination native vector array, sized for the force's particles; each vector
-   *     is a permanent dipole in elementary-charge nanometers.
+   *                is a permanent dipole in elementary-charge nanometers.
    * @throws NullPointerException if either argument is null.
    */
   public void getLabFramePermanentDipoles(Context context, Vec3Array dipoles) {

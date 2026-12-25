@@ -59,13 +59,13 @@ public class Continuous2DFunction extends TabulatedFunction {
    * The values array is copied to native storage and must contain one value per grid point
    * ({@code xsize*ysize} values).
    *
-   * @param values table values in x-fastest order, {@code values[i + xsize*j] = f(x_i,y_j)}
-   * @param xsize number of table points along x
-   * @param ysize number of table points along y
-   * @param xmin x coordinate of the first x table point
-   * @param xmax x coordinate of the last x table point
-   * @param ymin y coordinate of the first y table point
-   * @param ymax y coordinate of the last y table point
+   * @param values   table values in x-fastest order, {@code values[i + xsize*j] = f(x_i,y_j)}
+   * @param xsize    number of table points along x
+   * @param ysize    number of table points along y
+   * @param xmin     x coordinate of the first x table point
+   * @param xmax     x coordinate of the last x table point
+   * @param ymin     y coordinate of the first y table point
+   * @param ymax     y coordinate of the last y table point
    * @param periodic whether the native function treats the interpolated function as periodic
    */
   public Continuous2DFunction(double[] values, int xsize, int ysize, double xmin, double xmax,
@@ -73,7 +73,9 @@ public class Continuous2DFunction extends TabulatedFunction {
     super(create(values, xsize, ysize, xmin, xmax, ymin, ymax, periodic));
   }
 
-  /** Destroy the native continuous function. */
+  /**
+   * Destroy the native continuous function.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_Continuous2DFunction_destroy);
@@ -83,7 +85,7 @@ public class Continuous2DFunction extends TabulatedFunction {
    * Get the current table values, dimensions, and bounds as Java-owned copies.
    *
    * @return copied parameters; values use x-fastest order,
-   *     {@code values[i + xsize*j] = f(x_i,y_j)}
+   * {@code values[i + xsize*j] = f(x_i,y_j)}
    */
   public Parameters getFunctionParameters() {
     try (Arena arena = Arena.ofConfined(); DoubleArray values = new DoubleArray(0)) {
@@ -104,12 +106,12 @@ public class Continuous2DFunction extends TabulatedFunction {
    * {@code xsize*ysize} values in x-fastest order.
    *
    * @param values table values with x varying fastest
-   * @param xsize number of table points along x
-   * @param ysize number of table points along y
-   * @param xmin x coordinate of the first x table point
-   * @param xmax x coordinate of the last x table point
-   * @param ymin y coordinate of the first y table point
-   * @param ymax y coordinate of the last y table point
+   * @param xsize  number of table points along x
+   * @param ysize  number of table points along y
+   * @param xmin   x coordinate of the first x table point
+   * @param xmax   x coordinate of the last x table point
+   * @param ymin   y coordinate of the first y table point
+   * @param ymax   y coordinate of the last y table point
    */
   public void setFunctionParameters(double[] values, int xsize, int ysize, double xmin,
                                     double xmax, double ymin, double ymax) {
@@ -123,12 +125,12 @@ public class Continuous2DFunction extends TabulatedFunction {
    * Copied parameters defining a two-dimensional continuous function.
    *
    * @param values Java-owned copy of the table values, with x varying fastest
-   * @param xsize number of table points along x
-   * @param ysize number of table points along y
-   * @param xmin x coordinate of the first x table point
-   * @param xmax x coordinate of the last x table point
-   * @param ymin y coordinate of the first y table point
-   * @param ymax y coordinate of the last y table point
+   * @param xsize  number of table points along x
+   * @param ysize  number of table points along y
+   * @param xmin   x coordinate of the first x table point
+   * @param xmax   x coordinate of the last x table point
+   * @param ymin   y coordinate of the first y table point
+   * @param ymax   y coordinate of the last y table point
    */
   public record Parameters(double[] values, int xsize, int ysize, double xmin, double xmax,
                            double ymin, double ymax) {

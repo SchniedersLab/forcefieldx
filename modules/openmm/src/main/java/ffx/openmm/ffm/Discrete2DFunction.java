@@ -55,15 +55,17 @@ public class Discrete2DFunction extends TabulatedFunction {
    * Create a discrete function from dimensions and x-fastest values. The array is copied to
    * native storage and must contain {@code xsize*ysize} elements.
    *
-   * @param xsize number of table elements along x
-   * @param ysize number of table elements along y
+   * @param xsize  number of table elements along x
+   * @param ysize  number of table elements along y
    * @param values table values in x-fastest order, {@code values[i + xsize*j] = f(i,j)}
    */
   public Discrete2DFunction(int xsize, int ysize, double[] values) {
     super(create(xsize, ysize, values));
   }
 
-  /** Destroy the native discrete function. */
+  /**
+   * Destroy the native discrete function.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_Discrete2DFunction_destroy);
@@ -89,8 +91,8 @@ public class Discrete2DFunction extends TabulatedFunction {
    * Replace the dimensions and x-fastest table values. The array is copied to native storage and
    * must contain {@code xsize*ysize} elements.
    *
-   * @param xsize number of table elements along x
-   * @param ysize number of table elements along y
+   * @param xsize  number of table elements along x
+   * @param ysize  number of table elements along y
    * @param values table values in x-fastest order, {@code values[i + xsize*j] = f(i,j)}
    */
   public void setFunctionParameters(int xsize, int ysize, double[] values) {
@@ -104,8 +106,8 @@ public class Discrete2DFunction extends TabulatedFunction {
    * Copied table values and dimensions.
    *
    * @param values Java-owned copy of table values in x-fastest order
-   * @param xsize number of table elements along x
-   * @param ysize number of table elements along y
+   * @param xsize  number of table elements along x
+   * @param ysize  number of table elements along y
    */
   public record Parameters(double[] values, int xsize, int ysize) {
   }

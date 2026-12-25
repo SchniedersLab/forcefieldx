@@ -67,7 +67,7 @@ public abstract class Integrator extends OpenMMHandle {
 
   /**
    * @return bit mask of force groups evaluated by this integrator; group {@code i} is included
-   *         when bit {@code i} is set.
+   * when bit {@code i} is set.
    */
   public int getIntegrationForceGroups() {
     return OpenMMNative.OpenMM_Integrator_getIntegrationForceGroups(getPointer());

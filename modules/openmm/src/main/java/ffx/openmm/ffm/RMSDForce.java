@@ -38,6 +38,7 @@
 package ffx.openmm.ffm;
 
 import ffx.openmm.ffm.bindings.OpenMMNative;
+
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -54,9 +55,9 @@ public class RMSDForce extends Force {
    * Create an RMSD force from FFM array wrappers.
    *
    * @param referencePositions reference position for every system particle, in system particle
-   *     order and nm
-   * @param particles indices of particles included in the alignment and RMSD; an empty array
-   *     selects all particles
+   *                           order and nm
+   * @param particles          indices of particles included in the alignment and RMSD; an empty array
+   *                           selects all particles
    */
   public RMSDForce(Vec3Array referencePositions, IntArray particles) {
     super(create(referencePositions, particles));
@@ -65,10 +66,10 @@ public class RMSDForce extends Force {
   /**
    * Create from FFM array wrappers in the legacy JNA façade's particles-first argument order.
    *
-   * @param particles indices of particles included in the alignment and RMSD; an empty array
-   *     selects all particles
+   * @param particles          indices of particles included in the alignment and RMSD; an empty array
+   *                           selects all particles
    * @param referencePositions reference position for every system particle, in system particle
-   *     order and nm
+   *                           order and nm
    */
   public RMSDForce(IntArray particles, Vec3Array referencePositions) {
     this(referencePositions, particles);
@@ -77,10 +78,10 @@ public class RMSDForce extends Force {
   /**
    * Create from raw native handles using the JNA façade's particles-first argument order.
    *
-   * @param particles native integer-array handle containing selected particle indices; an empty
-   *     array selects all particles
+   * @param particles          native integer-array handle containing selected particle indices; an empty
+   *                           array selects all particles
    * @param referencePositions native vector-array handle with one nm reference position per
-   *     system particle
+   *                           system particle
    */
   public RMSDForce(MemorySegment particles, MemorySegment referencePositions) {
     this(create(particles, referencePositions));
@@ -90,9 +91,9 @@ public class RMSDForce extends Force {
    * Create an RMSD force from Java vectors.
    *
    * @param referencePositions reference position for every system particle, in system particle
-   *     order and nm; the values are copied to temporary native storage
-   * @param particles indices of particles included in the alignment and RMSD; an empty array
-   *     selects all particles
+   *                           order and nm; the values are copied to temporary native storage
+   * @param particles          indices of particles included in the alignment and RMSD; an empty array
+   *                           selects all particles
    */
   public RMSDForce(Vec3[] referencePositions, int[] particles) {
     this(create(referencePositions, particles));
@@ -102,9 +103,9 @@ public class RMSDForce extends Force {
    * Create an RMSD force from packed Java coordinates and particle indices.
    *
    * @param referencePositions reference coordinates packed as {@code x,y,z} triples, one nm
-   *     position per system particle in system order
-   * @param particles indices of particles included in the alignment and RMSD; an empty array
-   *     selects all particles
+   *                           position per system particle in system order
+   * @param particles          indices of particles included in the alignment and RMSD; an empty array
+   *                           selects all particles
    */
   public RMSDForce(double[] referencePositions, int[] particles) {
     this(create(referencePositions, particles));
@@ -114,7 +115,9 @@ public class RMSDForce extends Force {
     super(pointer);
   }
 
-  /** Destroy the native RMSD force. */
+  /**
+   * Destroy the native RMSD force.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_RMSDForce_destroy);
@@ -190,7 +193,7 @@ public class RMSDForce extends Force {
    * call and the caller retains ownership of the handle.
    *
    * @param particles native array of selected particle indices; empty selects all system
-   *     particles
+   *                  particles
    */
   public void setParticles(MemorySegment particles) {
     OpenMMNative.OpenMM_RMSDForce_setParticles(getPointer(), particles);
@@ -242,7 +245,7 @@ public class RMSDForce extends Force {
    * storage.
    *
    * @param positions coordinates packed as {@code x,y,z} triples, one nm position per system
-   *     particle in system order
+   *                  particle in system order
    */
   public void setReferencePositions(double[] positions) {
     try (Vec3Array values = Vec3Array.toVec3Array(positions)) {
@@ -255,7 +258,7 @@ public class RMSDForce extends Force {
    * reinitializing it.
    *
    * @param context context to update; this FFM wrapper performs no update if it has no native
-   *     context handle
+   *                context handle
    */
   public void updateParametersInContext(Context context) {
     CustomForceParameters.updateContext(
@@ -263,7 +266,9 @@ public class RMSDForce extends Force {
             OpenMMNative.OpenMM_RMSDForce_updateParametersInContext(getPointer(), pointer));
   }
 
-  /** RMSDForce does not use periodic boundary conditions. */
+  /**
+   * RMSDForce does not use periodic boundary conditions.
+   */
   @Override
   public boolean usesPeriodicBoundaryConditions() {
     return OpenMMBooleans.fromNative(

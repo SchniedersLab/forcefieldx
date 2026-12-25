@@ -38,6 +38,7 @@
 package ffx.openmm.ffm;
 
 import ffx.openmm.ffm.bindings.OpenMMNative;
+
 import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -69,23 +70,26 @@ public class CustomCentroidBondForce extends Force {
   /**
    * Snapshot of a bond's group indices and per-bond values.
    *
-   * @param groups copied group indices in bond order
+   * @param groups     copied group indices in bond order
    * @param parameters copied values in per-bond declaration order
    */
-  public record BondParameters(int[] groups, double[] parameters) {}
+  public record BondParameters(int[] groups, double[] parameters) {
+  }
+
   /**
    * Snapshot of a group's centroid definition.
    *
    * @param particles copied particle indices
-   * @param weights copied corresponding weights; element {@code i} weights particle {@code i}
+   * @param weights   copied corresponding weights; element {@code i} weights particle {@code i}
    */
-  public record GroupParameters(int[] particles, double[] weights) {}
+  public record GroupParameters(int[] particles, double[] weights) {
+  }
 
   /**
    * Create a centroid-bond force.
    *
    * @param numGroups fixed number of group centroids participating in each bond
-   * @param energy OpenMM custom expression evaluated for each bond
+   * @param energy    OpenMM custom expression evaluated for each bond
    */
   public CustomCentroidBondForce(int numGroups, String energy) {
     super(create(numGroups, energy));
@@ -94,7 +98,7 @@ public class CustomCentroidBondForce extends Force {
   /**
    * Add a bond using caller-owned native arrays.
    *
-   * @param groups native integer array of exactly {@code numGroups} group indices
+   * @param groups     native integer array of exactly {@code numGroups} group indices
    * @param parameters native double array with one value per declared per-bond parameter
    * @return index assigned to the bond
    */
@@ -106,7 +110,7 @@ public class CustomCentroidBondForce extends Force {
   /**
    * Add a bond from Java arrays, which are copied to temporary native storage.
    *
-   * @param groups group indices in bond order; length must equal the constructor's group count
+   * @param groups     group indices in bond order; length must equal the constructor's group count
    * @param parameters per-bond values in declaration order
    * @return index assigned to the bond
    */
@@ -117,18 +121,24 @@ public class CustomCentroidBondForce extends Force {
     }
   }
 
-  /** Request an energy derivative for a previously declared global parameter.
-   * @param name exact global parameter name */
+  /**
+   * Request an energy derivative for a previously declared global parameter.
+   *
+   * @param name exact global parameter name
+   */
   public void addEnergyParameterDerivative(String name) {
     withString(name, value ->
         OpenMMNative.OpenMM_CustomCentroidBondForce_addEnergyParameterDerivative(
             getPointer(), value));
   }
 
-  /** Declare an expression-wide parameter and the default used by newly created contexts.
-   * @param name expression parameter name
+  /**
+   * Declare an expression-wide parameter and the default used by newly created contexts.
+   *
+   * @param name         expression parameter name
    * @param defaultValue initial value, in expression-consistent units
-   * @return declaration index */
+   * @return declaration index
+   */
   public int addGlobalParameter(String name, double defaultValue) {
     return withStringResult(name, value ->
         OpenMMNative.OpenMM_CustomCentroidBondForce_addGlobalParameter(
@@ -139,7 +149,7 @@ public class CustomCentroidBondForce extends Force {
    * Add a centroid group from native arrays.
    *
    * @param particles native particle-index array
-   * @param weights native array of corresponding weights; use an empty array for default weights
+   * @param weights   native array of corresponding weights; use an empty array for default weights
    * @return index assigned to the group
    */
   public int addGroup(IntArray particles, DoubleArray weights) {
@@ -152,7 +162,7 @@ public class CustomCentroidBondForce extends Force {
    * explicitly supplied.
    *
    * @param particles particle indices defining the group
-   * @param weights corresponding weights, or an empty array for default weights
+   * @param weights   corresponding weights, or an empty array for default weights
    * @return index assigned to the group
    */
   public int addGroup(int[] particles, double[] weights) {
@@ -162,9 +172,12 @@ public class CustomCentroidBondForce extends Force {
     }
   }
 
-  /** Declare a per-bond parameter; each bond supplies one value in declaration order.
+  /**
+   * Declare a per-bond parameter; each bond supplies one value in declaration order.
+   *
    * @param name parameter name
-   * @return declaration index */
+   * @return declaration index
+   */
   public int addPerBondParameter(String name) {
     return withStringResult(name, value ->
         OpenMMNative.OpenMM_CustomCentroidBondForce_addPerBondParameter(
@@ -174,7 +187,7 @@ public class CustomCentroidBondForce extends Force {
   /**
    * Add a tabulated function referenced by the energy expression.
    *
-   * @param name expression-visible function name
+   * @param name     expression-visible function name
    * @param function function wrapper whose native ownership transfers; wrapper is invalidated
    * @return function index
    */
@@ -186,34 +199,43 @@ public class CustomCentroidBondForce extends Force {
     return index;
   }
 
-  /** Add a function from a native handle; native ownership transfers to this force, but any
+  /**
+   * Add a function from a native handle; native ownership transfers to this force, but any
    * associated Java wrapper is not invalidated automatically.
-   * @param name function name, encoded from a temporary Java string
-   * @param function native function handle */
+   *
+   * @param name     function name, encoded from a temporary Java string
+   * @param function native function handle
+   */
   public int addTabulatedFunction(String name, MemorySegment function) {
     return withStringResult(name, value ->
         OpenMMNative.OpenMM_CustomCentroidBondForce_addTabulatedFunction(
             getPointer(), value, function));
   }
 
-  /** Add a function from caller-owned handles. The function's native ownership transfers to this
+  /**
+   * Add a function from caller-owned handles. The function's native ownership transfers to this
    * force, but an associated Java wrapper is not invalidated automatically.
-   * @param name NUL-terminated UTF-8 function-name segment, borrowed during the call
-   * @param function native function handle */
+   *
+   * @param name     NUL-terminated UTF-8 function-name segment, borrowed during the call
+   * @param function native function handle
+   */
   public int addTabulatedFunction(MemorySegment name, MemorySegment function) {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_addTabulatedFunction(
         getPointer(), name, function);
   }
 
-  /** Destroy this force. */
-  /** Destroy the native force and its owned child resources. */
+  /**
+   * Destroy the native force and its owned child resources.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_CustomCentroidBondForce_destroy);
   }
 
-  /** @param index bond index
-   *  @return copied group indices and per-bond values in declaration order */
+  /**
+   * @param index bond index
+   * @return copied group indices and per-bond values in declaration order
+   */
   public BondParameters getBondParameters(int index) {
     try (IntArray groups = new IntArray(0); DoubleArray parameters = new DoubleArray(0)) {
       OpenMMNative.OpenMM_CustomCentroidBondForce_getBondParameters(
@@ -225,8 +247,8 @@ public class CustomCentroidBondForce extends Force {
   /**
    * Copy a bond's group indices and values to native arrays.
    *
-   * @param index bond index
-   * @param groups caller-owned native integer array; caller must provide sufficient capacity
+   * @param index      bond index
+   * @param groups     caller-owned native integer array; caller must provide sufficient capacity
    * @param parameters caller-owned native double array; caller must provide sufficient capacity
    */
   public void getBondParameters(int index, IntArray groups, DoubleArray parameters) {
@@ -234,36 +256,46 @@ public class CustomCentroidBondForce extends Force {
         getPointer(), index, groups.getPointer(), parameters.getPointer());
   }
 
-  /** @return copied energy-expression string */
+  /**
+   * @return copied energy-expression string
+   */
   public String getEnergyFunction() {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCentroidBondForce_getEnergyFunction(getPointer()));
   }
 
-  /** @param index requested derivative index
-   *  @return copied global parameter name */
+  /**
+   * @param index requested derivative index
+   * @return copied global parameter name
+   */
   public String getEnergyParameterDerivativeName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCentroidBondForce_getEnergyParameterDerivativeName(
             getPointer(), index));
   }
 
-  /** @param index global parameter index
-   *  @return default used for newly created contexts */
+  /**
+   * @param index global parameter index
+   * @return default used for newly created contexts
+   */
   public double getGlobalParameterDefaultValue(int index) {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getGlobalParameterDefaultValue(
         getPointer(), index);
   }
 
-  /** @param index global parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index global parameter index
+   * @return copied parameter name
+   */
   public String getGlobalParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCentroidBondForce_getGlobalParameterName(getPointer(), index));
   }
 
-  /** @param index group index
-   *  @return copied particle indices and corresponding centroid weights */
+  /**
+   * @param index group index
+   * @return copied particle indices and corresponding centroid weights
+   */
   public GroupParameters getGroupParameters(int index) {
     try (IntArray particles = new IntArray(0); DoubleArray weights = new DoubleArray(0)) {
       OpenMMNative.OpenMM_CustomCentroidBondForce_getGroupParameters(
@@ -272,156 +304,211 @@ public class CustomCentroidBondForce extends Force {
     }
   }
 
-  /** Copy a group's particle indices and weights to caller-owned native arrays.
-   * @param index group index
+  /**
+   * Copy a group's particle indices and weights to caller-owned native arrays.
+   *
+   * @param index     group index
    * @param particles caller-owned integer array with sufficient capacity
-   * @param weights caller-owned double array with sufficient capacity */
+   * @param weights   caller-owned double array with sufficient capacity
+   */
   public void getGroupParameters(int index, IntArray particles, DoubleArray weights) {
     OpenMMNative.OpenMM_CustomCentroidBondForce_getGroupParameters(
         getPointer(), index, particles.getPointer(), weights.getPointer());
   }
 
-  /** @return number of stored bonds */
+  /**
+   * @return number of stored bonds
+   */
   public int getNumBonds() {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getNumBonds(getPointer());
   }
 
-  /** @return number of requested global-parameter derivatives */
+  /**
+   * @return number of requested global-parameter derivatives
+   */
   public int getNumEnergyParameterDerivatives() {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getNumEnergyParameterDerivatives(
         getPointer());
   }
 
-  /** @return number of registered functions (deprecated alias for tabulated functions) */
+  /**
+   * @return number of registered functions (deprecated alias for tabulated functions)
+   */
   @Deprecated
   public int getNumFunctions() {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getNumFunctions(getPointer());
   }
 
-  /** @return number of global parameter declarations */
+  /**
+   * @return number of global parameter declarations
+   */
   public int getNumGlobalParameters() {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getNumGlobalParameters(getPointer());
   }
 
-  /** @return number of registered centroid groups */
+  /**
+   * @return number of registered centroid groups
+   */
   public int getNumGroups() {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getNumGroups(getPointer());
   }
 
-  /** @return fixed group count per bond, supplied to the constructor */
+  /**
+   * @return fixed group count per bond, supplied to the constructor
+   */
   public int getNumGroupsPerBond() {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getNumGroupsPerBond(getPointer());
   }
 
-  /** @return number of per-bond declarations and required values per bond */
+  /**
+   * @return number of per-bond declarations and required values per bond
+   */
   public int getNumPerBondParameters() {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getNumPerBondParameters(getPointer());
   }
 
-  /** @return number of registered tabulated functions */
+  /**
+   * @return number of registered tabulated functions
+   */
   public int getNumTabulatedFunctions() {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getNumTabulatedFunctions(getPointer());
   }
 
-  /** @param index per-bond parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index per-bond parameter index
+   * @return copied parameter name
+   */
   public String getPerBondParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCentroidBondForce_getPerBondParameterName(getPointer(), index));
   }
 
-  /** @param index function index
-   *  @return borrowed handle owned by this force; do not destroy it */
+  /**
+   * @param index function index
+   * @return borrowed handle owned by this force; do not destroy it
+   */
   public MemorySegment getTabulatedFunction(int index) {
     return OpenMMNative.OpenMM_CustomCentroidBondForce_getTabulatedFunction(getPointer(), index);
   }
 
-  /** @param index function index
-   *  @return copied function name */
+  /**
+   * @param index function index
+   * @return copied function name
+   */
   public String getTabulatedFunctionName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCentroidBondForce_getTabulatedFunctionName(getPointer(), index));
   }
 
-  /** Replace bond group indices and per-bond values; native arrays are borrowed synchronously.
-   * @param index stored bond index
-   * @param groups native group-index array of the fixed group count
-   * @param parameters per-bond values in declaration order */
+  /**
+   * Replace bond group indices and per-bond values; native arrays are borrowed synchronously.
+   *
+   * @param index      stored bond index
+   * @param groups     native group-index array of the fixed group count
+   * @param parameters per-bond values in declaration order
+   */
   public void setBondParameters(int index, IntArray groups, DoubleArray parameters) {
     OpenMMNative.OpenMM_CustomCentroidBondForce_setBondParameters(
         getPointer(), index, groups.getPointer(), parameters.getPointer());
   }
 
-  /** Replace bond values from caller-owned native segments borrowed for this call.
-   * @param index stored bond index
-   * @param groups native group-index array
-   * @param parameters native per-bond value array */
+  /**
+   * Replace bond values from caller-owned native segments borrowed for this call.
+   *
+   * @param index      stored bond index
+   * @param groups     native group-index array
+   * @param parameters native per-bond value array
+   */
   public void setBondParameters(
       int index, MemorySegment groups, MemorySegment parameters) {
     OpenMMNative.OpenMM_CustomCentroidBondForce_setBondParameters(
         getPointer(), index, groups, parameters);
   }
 
-  /** Replace the energy expression; existing contexts must be recreated to use it.
-   * @param energy OpenMM custom energy expression */
+  /**
+   * Replace the energy expression; existing contexts must be recreated to use it.
+   *
+   * @param energy OpenMM custom energy expression
+   */
   public void setEnergyFunction(String energy) {
     withString(energy, value ->
         OpenMMNative.OpenMM_CustomCentroidBondForce_setEnergyFunction(getPointer(), value));
   }
 
-  /** Set the default for future contexts; does not set the value in live contexts.
+  /**
+   * Set the default for future contexts; does not set the value in live contexts.
+   *
    * @param index global parameter index
-   * @param value new default */
+   * @param value new default
+   */
   public void setGlobalParameterDefaultValue(int index, double value) {
     OpenMMNative.OpenMM_CustomCentroidBondForce_setGlobalParameterDefaultValue(
         getPointer(), index, value);
   }
 
-  /** Rename a global parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a global parameter; existing contexts are not reconfigured.
+   *
    * @param index global parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setGlobalParameterName(int index, String name) {
     withString(name, value ->
         OpenMMNative.OpenMM_CustomCentroidBondForce_setGlobalParameterName(
             getPointer(), index, value));
   }
 
-  /** Replace a group's centroid definition using caller-owned native arrays.
-   * @param index group index
+  /**
+   * Replace a group's centroid definition using caller-owned native arrays.
+   *
+   * @param index     group index
    * @param particles particle-index array
-   * @param weights corresponding weights */
+   * @param weights   corresponding weights
+   */
   public void setGroupParameters(int index, IntArray particles, DoubleArray weights) {
     OpenMMNative.OpenMM_CustomCentroidBondForce_setGroupParameters(
         getPointer(), index, particles.getPointer(), weights.getPointer());
   }
 
-  /** Replace a group's centroid definition using caller-owned native segments borrowed for this call.
-   * @param index group index
+  /**
+   * Replace a group's centroid definition using caller-owned native segments borrowed for this call.
+   *
+   * @param index     group index
    * @param particles native particle-index array
-   * @param weights native corresponding weight array */
+   * @param weights   native corresponding weight array
+   */
   public void setGroupParameters(int index, MemorySegment particles, MemorySegment weights) {
     OpenMMNative.OpenMM_CustomCentroidBondForce_setGroupParameters(
         getPointer(), index, particles, weights);
   }
 
-  /** Rename a per-bond parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a per-bond parameter; existing contexts are not reconfigured.
+   *
    * @param index per-bond parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setPerBondParameterName(int index, String name) {
     withString(name, value ->
         OpenMMNative.OpenMM_CustomCentroidBondForce_setPerBondParameterName(
             getPointer(), index, value));
   }
 
-  /** Set the native integer periodic flag (zero disables; nonzero enables periodic displacements).
-   * @param periodic native boolean integer flag */
+  /**
+   * Set the native integer periodic flag (zero disables; nonzero enables periodic displacements).
+   *
+   * @param periodic native boolean integer flag
+   */
   public void setUsesPeriodicBoundaryConditions(int periodic) {
     OpenMMNative.OpenMM_CustomCentroidBondForce_setUsesPeriodicBoundaryConditions(
         getPointer(), periodic);
   }
 
-  /** Set whether centroid distances use periodic minimum-image displacements.
-   * @param periodic {@code true} enables periodic displacements */
+  /**
+   * Set whether centroid distances use periodic minimum-image displacements.
+   *
+   * @param periodic {@code true} enables periodic displacements
+   */
   public void setUsesPeriodicBoundaryConditions(boolean periodic) {
     setUsesPeriodicBoundaryConditions(OpenMMBooleans.toNative(periodic) != 0 ? 1 : 0);
   }
@@ -432,8 +519,8 @@ public class CustomCentroidBondForce extends Force {
    * For a tabulated function, dimensions and domain/range must remain unchanged.
    *
    * @param context context containing this force; no-op if it has no native context handle.
-   *     Expression, topology, group definitions, declarations, and global defaults are not
-   *     propagated.
+   *                Expression, topology, group definitions, declarations, and global defaults are not
+   *                propagated.
    */
   public void updateParametersInContext(Context context) {
     CustomForceParameters.updateContext(
@@ -442,7 +529,9 @@ public class CustomCentroidBondForce extends Force {
                 getPointer(), pointer));
   }
 
-  /** @return {@code true} if periodic displacements are enabled. */
+  /**
+   * @return {@code true} if periodic displacements are enabled.
+   */
   @Override
   public boolean usesPeriodicBoundaryConditions() {
     return OpenMMBooleans.fromNative(

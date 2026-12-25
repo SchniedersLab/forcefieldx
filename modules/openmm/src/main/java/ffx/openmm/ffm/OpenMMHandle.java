@@ -61,7 +61,7 @@ public abstract class OpenMMHandle implements AutoCloseable {
    *
    * @param pointer non-null native handle with a nonzero address.
    * @throws IllegalArgumentException if the segment has address zero.
-   * @throws NullPointerException if {@code pointer} is null.
+   * @throws NullPointerException     if {@code pointer} is null.
    */
   protected OpenMMHandle(MemorySegment pointer) {
     this(pointer, false);
@@ -73,7 +73,7 @@ public abstract class OpenMMHandle implements AutoCloseable {
    * @param pointer   non-null native handle, or a null-address segment if {@code allowNull} is true.
    * @param allowNull whether to permit an address-zero segment.
    * @throws IllegalArgumentException if the address is zero and {@code allowNull} is false.
-   * @throws NullPointerException if {@code pointer} is null.
+   * @throws NullPointerException     if {@code pointer} is null.
    */
   protected OpenMMHandle(MemorySegment pointer, boolean allowNull) {
     this.pointer = Objects.requireNonNull(pointer, "OpenMM handle cannot be null.");
@@ -135,9 +135,9 @@ public abstract class OpenMMHandle implements AutoCloseable {
    * Install a native handle after deferred initialization.
    *
    * @param replacement non-null handle with a nonzero address; this wrapper must be invalidated.
-   * @throws IllegalStateException if this wrapper currently has a live handle.
+   * @throws IllegalStateException    if this wrapper currently has a live handle.
    * @throws IllegalArgumentException if {@code replacement} has address zero.
-   * @throws NullPointerException if {@code replacement} is null.
+   * @throws NullPointerException     if {@code replacement} is null.
    */
   protected final void replacePointer(MemorySegment replacement) {
     Objects.requireNonNull(replacement, "OpenMM handle cannot be null.");
@@ -158,7 +158,7 @@ public abstract class OpenMMHandle implements AutoCloseable {
    *
    * @param replacement non-null replacement handle with a nonzero address.
    * @throws IllegalArgumentException if {@code replacement} has address zero.
-   * @throws NullPointerException if {@code replacement} is null.
+   * @throws NullPointerException     if {@code replacement} is null.
    */
   protected final void rebindPointer(MemorySegment replacement) {
     Objects.requireNonNull(replacement, "OpenMM handle cannot be null.");

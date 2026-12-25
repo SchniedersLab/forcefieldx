@@ -79,7 +79,7 @@ public class MonteCarloAnisotropicBarostat extends Force {
    * @param scaleY      whether the Y dimension of the periodic box may change size.
    * @param scaleZ      whether the Z dimension of the periodic box may change size.
    * @param frequency   frequency, in time steps, at which Monte Carlo pressure changes are attempted; 0 disables
-   *     the barostat.
+   *                    the barostat.
    * @throws NullPointerException if {@code pressure} is null.
    */
   public MonteCarloAnisotropicBarostat(

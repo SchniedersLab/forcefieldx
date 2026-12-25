@@ -66,12 +66,13 @@ public class CustomAngleForce extends Force {
   /**
    * Snapshot of one angle's particle indices and per-angle values.
    *
-   * @param particle1 index of the first particle
-   * @param particle2 index of the central particle
-   * @param particle3 index of the third particle
+   * @param particle1  index of the first particle
+   * @param particle2  index of the central particle
+   * @param particle3  index of the third particle
    * @param parameters copied values in declaration order of the per-angle parameters
    */
-  public record AngleParameters(int particle1, int particle2, int particle3, double[] parameters) {}
+  public record AngleParameters(int particle1, int particle2, int particle3, double[] parameters) {
+  }
 
   /**
    * Create a force with the supplied OpenMM custom energy expression.
@@ -85,11 +86,11 @@ public class CustomAngleForce extends Force {
   /**
    * Add an angle with values for all declared per-angle parameters.
    *
-   * @param particle1 first particle index
-   * @param particle2 central particle index
-   * @param particle3 third particle index
+   * @param particle1  first particle index
+   * @param particle2  central particle index
+   * @param particle3  third particle index
    * @param parameters values in the order parameters were declared; the array is copied during
-   *     this call and its length must equal {@link #getNumPerAngleParameters()}
+   *                   this call and its length must equal {@link #getNumPerAngleParameters()}
    * @return index assigned to the angle
    */
   public int addAngle(int particle1, int particle2, int particle3, double[] parameters) {
@@ -101,11 +102,11 @@ public class CustomAngleForce extends Force {
   /**
    * Add an angle using a borrowed native array of per-angle values in declaration order.
    *
-   * @param particle1 first particle index
-   * @param particle2 central particle index
-   * @param particle3 third particle index
+   * @param particle1  first particle index
+   * @param particle2  central particle index
+   * @param particle3  third particle index
    * @param parameters caller-owned native array, borrowed only for this call, with one value per
-   *     declared per-angle parameter
+   *                   declared per-angle parameter
    * @return index assigned to the angle
    */
   public int addAngle(int particle1, int particle2, int particle3, DoubleArray parameters) {
@@ -127,7 +128,7 @@ public class CustomAngleForce extends Force {
   /**
    * Declare a global expression parameter and its default for newly created contexts.
    *
-   * @param name parameter name referenced by the expression
+   * @param name         parameter name referenced by the expression
    * @param defaultValue default parameter value (in units chosen consistently with the expression)
    * @return index assigned to the parameter
    */
@@ -149,7 +150,9 @@ public class CustomAngleForce extends Force {
         value -> OpenMMNative.OpenMM_CustomAngleForce_addPerAngleParameter(getPointer(), value));
   }
 
-  /** Destroy the native force and release its owned resources. */
+  /**
+   * Destroy the native force and release its owned resources.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_CustomAngleForce_destroy);
@@ -176,53 +179,71 @@ public class CustomAngleForce extends Force {
     }
   }
 
-  /** @return a Java copy of the current energy expression. */
+  /**
+   * @return a Java copy of the current energy expression.
+   */
   public String getEnergyFunction() {
     return OpenMMStrings.copy(OpenMMNative.OpenMM_CustomAngleForce_getEnergyFunction(getPointer()));
   }
 
-  /** @param index derivative index; valid indices are from zero to count minus one
-   *  @return name of the global parameter whose energy derivative was requested */
+  /**
+   * @param index derivative index; valid indices are from zero to count minus one
+   * @return name of the global parameter whose energy derivative was requested
+   */
   public String getEnergyParameterDerivativeName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomAngleForce_getEnergyParameterDerivativeName(getPointer(), index));
   }
 
-  /** @param index global-parameter index
-   *  @return default value used when a context is created */
+  /**
+   * @param index global-parameter index
+   * @return default value used when a context is created
+   */
   public double getGlobalParameterDefaultValue(int index) {
     return OpenMMNative.OpenMM_CustomAngleForce_getGlobalParameterDefaultValue(getPointer(), index);
   }
 
-  /** @param index global-parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index global-parameter index
+   * @return copied parameter name
+   */
   public String getGlobalParameterName(int index) {
     return OpenMMStrings.copy(OpenMMNative.OpenMM_CustomAngleForce_getGlobalParameterName(
         getPointer(), index));
   }
 
-  /** @return number of angle terms currently stored in this force */
+  /**
+   * @return number of angle terms currently stored in this force
+   */
   public int getNumAngles() {
     return OpenMMNative.OpenMM_CustomAngleForce_getNumAngles(getPointer());
   }
 
-  /** @return number of global-parameter energy derivatives requested */
+  /**
+   * @return number of global-parameter energy derivatives requested
+   */
   public int getNumEnergyParameterDerivatives() {
     return OpenMMNative.OpenMM_CustomAngleForce_getNumEnergyParameterDerivatives(getPointer());
   }
 
-  /** @return number of declared global parameters */
+  /**
+   * @return number of declared global parameters
+   */
   public int getNumGlobalParameters() {
     return OpenMMNative.OpenMM_CustomAngleForce_getNumGlobalParameters(getPointer());
   }
 
-  /** @return number of declared per-angle parameters (the required parameter-vector length) */
+  /**
+   * @return number of declared per-angle parameters (the required parameter-vector length)
+   */
   public int getNumPerAngleParameters() {
     return OpenMMNative.OpenMM_CustomAngleForce_getNumPerAngleParameters(getPointer());
   }
 
-  /** @param index per-angle parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index per-angle parameter index
+   * @return copied parameter name
+   */
   public String getPerAngleParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomAngleForce_getPerAngleParameterName(getPointer(), index));
@@ -231,15 +252,15 @@ public class CustomAngleForce extends Force {
   /**
    * Replace an angle's indices and all per-angle values.
    *
-   * @param index stored angle index
-   * @param particle1 first particle index
-   * @param particle2 central particle index
-   * @param particle3 third particle index
+   * @param index      stored angle index
+   * @param particle1  first particle index
+   * @param particle2  central particle index
+   * @param particle3  third particle index
    * @param parameters replacement values in declaration order; copied for this call and required
-   *     to contain one value per declared per-angle parameter
+   *                   to contain one value per declared per-angle parameter
    */
   public void setAngleParameters(int index, int particle1, int particle2, int particle3,
-      double[] parameters) {
+                                 double[] parameters) {
     try (DoubleArray values = CustomForceParameters.toNative(parameters)) {
       setAngleParameters(index, particle1, particle2, particle3, values);
     }
@@ -248,45 +269,57 @@ public class CustomAngleForce extends Force {
   /**
    * Replace an angle using a caller-owned native array borrowed for this call.
    *
-   * @param index stored angle index
-   * @param particle1 first particle index
-   * @param particle2 central particle index
-   * @param particle3 third particle index
+   * @param index      stored angle index
+   * @param particle1  first particle index
+   * @param particle2  central particle index
+   * @param particle3  third particle index
    * @param parameters replacement per-angle values in declaration order
    */
   public void setAngleParameters(int index, int particle1, int particle2, int particle3,
-      DoubleArray parameters) {
+                                 DoubleArray parameters) {
     OpenMMNative.OpenMM_CustomAngleForce_setAngleParameters(
         getPointer(), index, particle1, particle2, particle3, parameters.getPointer());
   }
 
-  /** Replace the energy expression; existing contexts require recreation to observe expression changes.
-   * @param energy OpenMM custom expression, with {@code theta} in radians */
+  /**
+   * Replace the energy expression; existing contexts require recreation to observe expression changes.
+   *
+   * @param energy OpenMM custom expression, with {@code theta} in radians
+   */
   public void setEnergyFunction(String energy) {
     OpenMMStrings.withUtf8String(energy,
         value -> OpenMMNative.OpenMM_CustomAngleForce_setEnergyFunction(getPointer(), value));
   }
 
-  /** Set the default used for subsequently created contexts; this does not change an existing
+  /**
+   * Set the default used for subsequently created contexts; this does not change an existing
    * context's current parameter value.
+   *
    * @param index global-parameter index
-   * @param value new default value */
+   * @param value new default value
+   */
   public void setGlobalParameterDefaultValue(int index, double value) {
     OpenMMNative.OpenMM_CustomAngleForce_setGlobalParameterDefaultValue(getPointer(), index, value);
   }
 
-  /** Rename a declared global parameter; existing contexts are not reconfigured by this setter.
+  /**
+   * Rename a declared global parameter; existing contexts are not reconfigured by this setter.
+   *
    * @param index global-parameter index
-   * @param name new expression parameter name */
+   * @param name  new expression parameter name
+   */
   public void setGlobalParameterName(int index, String name) {
     OpenMMStrings.withUtf8String(name,
         value -> OpenMMNative.OpenMM_CustomAngleForce_setGlobalParameterName(
             getPointer(), index, value));
   }
 
-  /** Rename a declared per-angle parameter; existing contexts are not reconfigured by this setter.
+  /**
+   * Rename a declared per-angle parameter; existing contexts are not reconfigured by this setter.
+   *
    * @param index per-angle parameter index
-   * @param name new expression parameter name */
+   * @param name  new expression parameter name
+   */
   public void setPerAngleParameterName(int index, String name) {
     OpenMMStrings.withUtf8String(name,
         value -> OpenMMNative.OpenMM_CustomAngleForce_setPerAngleParameterName(
@@ -297,7 +330,7 @@ public class CustomAngleForce extends Force {
    * Set whether the angle's particle displacements use periodic boundary conditions.
    *
    * @param periodic {@code true} to use the context periodic box, otherwise use unwrapped
-   *     coordinate displacements
+   *                 coordinate displacements
    */
   public void setUsesPeriodicBoundaryConditions(boolean periodic) {
     OpenMMNative.OpenMM_CustomAngleForce_setUsesPeriodicBoundaryConditions(
@@ -308,15 +341,17 @@ public class CustomAngleForce extends Force {
    * Apply supported per-angle parameter changes to an existing context.
    *
    * @param context context containing this force; if it has no native context handle this helper
-   *     intentionally does nothing. OpenMM restricts this update to modifiable angle parameters,
-   *     not changes to the expression, declarations, or topology.
+   *                intentionally does nothing. OpenMM restricts this update to modifiable angle parameters,
+   *                not changes to the expression, declarations, or topology.
    */
   public void updateParametersInContext(Context context) {
     CustomForceParameters.updateContext(context,
         value -> OpenMMNative.OpenMM_CustomAngleForce_updateParametersInContext(getPointer(), value));
   }
 
-  /** @return {@code true} if this force uses periodic displacements. */
+  /**
+   * @return {@code true} if this force uses periodic displacements.
+   */
   @Override
   public boolean usesPeriodicBoundaryConditions() {
     return OpenMMBooleans.fromNative(

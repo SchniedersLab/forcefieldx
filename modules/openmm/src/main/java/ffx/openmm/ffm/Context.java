@@ -146,7 +146,7 @@ public class Context extends OpenMMHandle {
    * Get the integrator wrapper associated with this context.
    *
    * @return associated integrator wrapper, or {@code null} if none is associated or the context
-   *         has been destroyed.
+   * has been destroyed.
    */
   public Integrator getIntegrator() {
     return integrator;
@@ -182,7 +182,7 @@ public class Context extends OpenMMHandle {
    * Get the borrowed native parameter-array view for this context.
    *
    * @return borrowed opaque {@code OpenMM_ParameterArray} handle, valid only while this context is
-   *         alive; this façade does not convert it to a Java map.
+   * alive; this façade does not convert it to a Java map.
    */
   public MemorySegment getParameters() {
     return OpenMMNative.OpenMM_Context_getParameters(getPointer());
@@ -257,7 +257,7 @@ public class Context extends OpenMMHandle {
    * Get a non-owning wrapper for the native system simulated by this context.
    *
    * @return non-owning system wrapper; closing it only invalidates that wrapper. It is usable only
-   *         while the original owning system remains alive.
+   * while the original owning system remains alive.
    */
   public System getSystem() {
     return new System(OpenMMNative.OpenMM_Context_getSystem(getPointer()), false);
@@ -302,7 +302,7 @@ public class Context extends OpenMMHandle {
    * Reinitialize this context using the native integer representation of the state flag.
    *
    * @param preserveState nonzero to attempt to preserve positions, velocities, parameters, and
-   *                     time.
+   *                      time.
    */
   public void reinitialize(int preserveState) {
     OpenMMNative.OpenMM_Context_reinitialize(getPointer(), preserveState);

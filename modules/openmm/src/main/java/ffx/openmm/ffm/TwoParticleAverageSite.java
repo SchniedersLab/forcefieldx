@@ -82,7 +82,7 @@ public class TwoParticleAverageSite extends VirtualSite {
    * Get the weight factor used for a particle this virtual site depends on.
    *
    * @param particle dependency index, from 0 up to but not including {@link #getNumParticles()} (the header says
-   *     "between 0 and getNumParticles()").
+   *                 "between 0 and getNumParticles()").
    * @return weight factor used for that particle.
    */
   public double getWeight(int particle) {

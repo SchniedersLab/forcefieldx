@@ -194,7 +194,7 @@ public class System extends OpenMMHandle {
    *
    * @param index zero-based force index.
    * @return tracked force wrapper, or {@code null} if the force was not added through this
-   *         wrapper.
+   * wrapper.
    */
   public Force getForce(int index) {
     return forces.get(OpenMMNative.OpenMM_System_getForce(getPointer(), index).address());
@@ -250,7 +250,7 @@ public class System extends OpenMMHandle {
    *
    * @param index zero-based particle index, which must identify a virtual site.
    * @return tracked virtual-site wrapper, or {@code null} if it was not installed through this
-   *         wrapper.
+   * wrapper.
    */
   public VirtualSite getVirtualSite(int index) {
     return virtualSites.get(OpenMMNative.OpenMM_System_getVirtualSite(getPointer(), index).address());

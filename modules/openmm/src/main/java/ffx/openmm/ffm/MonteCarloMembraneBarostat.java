@@ -97,7 +97,7 @@ public class MonteCarloMembraneBarostat extends Force {
    * @param xyMode         behavior of the X and Y axes; must not be null.
    * @param zMode          behavior of the Z axis; must not be null.
    * @param frequency      frequency, in time steps, at which Monte Carlo volume changes are attempted; 0 disables
-   *     the barostat.
+   *                       the barostat.
    * @throws NullPointerException if {@code xyMode} or {@code zMode} is null.
    */
   public MonteCarloMembraneBarostat(double pressure, double surfaceTension, double temperature,
@@ -165,7 +165,7 @@ public class MonteCarloMembraneBarostat extends Force {
    * Get the behavior of the X and Y axes.
    *
    * @return {@link XYMode#ANISOTROPIC} if the native value equals the anisotropic constant, otherwise {@link
-   *     XYMode#ISOTROPIC} (no unknown-value check is made); the JNA getter returns the native integer.
+   * XYMode#ISOTROPIC} (no unknown-value check is made); the JNA getter returns the native integer.
    */
   public XYMode getXYMode() {
     return OpenMMNative.OpenMM_MonteCarloMembraneBarostat_getXYMode(getPointer()) == OpenMMNative.OpenMM_MonteCarloMembraneBarostat_XYAnisotropic() ? XYMode.ANISOTROPIC : XYMode.ISOTROPIC;

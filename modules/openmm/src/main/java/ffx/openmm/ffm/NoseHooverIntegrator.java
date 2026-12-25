@@ -138,10 +138,10 @@ public class NoseHooverIntegrator extends Integrator {
    *
    * @param particles                  {@link IntArray} of particle indices to thermostat; must not be null.
    * @param particlePairs              {@link BondArray} of connected particle pairs whose center-of-mass and relative
-   *     motion are thermostated; must not be null.
+   *                                   motion are thermostated; must not be null.
    * @param temperature                target temperature for each pair's absolute center-of-mass motion, in K.
    * @param collisionFrequency         frequency of interaction with the heat bath for the pairs' center-of-mass motion,
-   *     in 1/ps.
+   *                                   in 1/ps.
    * @param relativeTemperature        target temperature for each pair's relative motion, in K.
    * @param relativeCollisionFrequency frequency of interaction with the heat bath for the pairs' relative motion, in 1/ps.
    * @param numMTS                     number of steps in the multiple-time-step chain propagation.

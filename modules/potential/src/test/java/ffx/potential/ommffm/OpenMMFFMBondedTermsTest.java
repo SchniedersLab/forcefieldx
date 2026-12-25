@@ -96,11 +96,11 @@ public class OpenMMFFMBondedTermsTest extends PotentialTest {
   }
 
   @Test
-  public void testAllBondedTermsEthylbenzene() {
+  public void testAllBondedTermsPeptideAMOEBA() {
     disableNonbondedTerms();
 
     ClassLoader classLoader = getClass().getClassLoader();
-    URL url = classLoader.getResource("ethylbenzene.xyz");
+    URL url = classLoader.getResource("peptide.pdb");
     assumeTrue(url != null);
     File structure = new File(url.getPath());
 
@@ -144,11 +144,11 @@ public class OpenMMFFMBondedTermsTest extends PotentialTest {
   }
 
   @Test
-  public void testAllBondedTermsAcetanilide() {
+  public void testAllBondedTermsPeptideAmber99sb() {
     disableNonbondedTerms();
 
     ClassLoader classLoader = getClass().getClassLoader();
-    URL url = classLoader.getResource("acetanilide-oplsaa.xyz");
+    URL url = classLoader.getResource("peptide-amber99sb.xyz");
     assumeTrue(url != null);
     File structure = new File(url.getPath());
 
@@ -194,7 +194,7 @@ public class OpenMMFFMBondedTermsTest extends PotentialTest {
     System.setProperty("angtorterm", "false");
 
     ClassLoader classLoader = getClass().getClassLoader();
-    URL url = classLoader.getResource("ethylbenzene.xyz");
+    URL url = classLoader.getResource("peptide.pdb");
     assumeTrue(url != null);
     File structure = new File(url.getPath());
 

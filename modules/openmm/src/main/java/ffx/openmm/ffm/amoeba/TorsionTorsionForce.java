@@ -59,18 +59,19 @@ public class TorsionTorsionForce extends Force {
   /**
    * Particle indices, chirality-check atom, and energy-grid index for one term.
    *
-   * @param particle1 first particle in the torsion-torsion chain.
-   * @param particle2 second particle in the chain.
-   * @param particle3 central particle in the chain.
-   * @param particle4 fourth particle in the chain.
-   * @param particle5 fifth particle in the chain.
+   * @param particle1            first particle in the torsion-torsion chain.
+   * @param particle2            second particle in the chain.
+   * @param particle3            central particle in the chain.
+   * @param particle4            fourth particle in the chain.
+   * @param particle5            fifth particle in the chain.
    * @param chiralCheckAtomIndex particle connected to particle3 but not particle2 or particle4,
-   *     used for the chirality check.
-   * @param gridIndex index of the associated energy grid.
+   *                             used for the chirality check.
+   * @param gridIndex            index of the associated energy grid.
    */
   public record TorsionParameters(
       int particle1, int particle2, int particle3, int particle4, int particle5,
-      int chiralCheckAtomIndex, int gridIndex) {}
+      int chiralCheckAtomIndex, int gridIndex) {
+  }
 
   /**
    * Create an empty AMOEBA torsion-torsion force.
@@ -84,14 +85,14 @@ public class TorsionTorsionForce extends Force {
   /**
    * Add a torsion-torsion term to the force field.
    *
-   * @param particle1 index of the first particle connected by the torsion-torsion.
-   * @param particle2 index of the second particle connected by the torsion-torsion.
-   * @param particle3 index of the third particle connected by the torsion-torsion.
-   * @param particle4 index of the fourth particle connected by the torsion-torsion.
-   * @param particle5 index of the fifth particle connected by the torsion-torsion.
+   * @param particle1            index of the first particle connected by the torsion-torsion.
+   * @param particle2            index of the second particle connected by the torsion-torsion.
+   * @param particle3            index of the third particle connected by the torsion-torsion.
+   * @param particle4            index of the fourth particle connected by the torsion-torsion.
+   * @param particle5            index of the fifth particle connected by the torsion-torsion.
    * @param chiralCheckAtomIndex index of the particle connected to particle3, but not particle2 or
-   *     particle4, used in the chirality check.
-   * @param gridIndex index of the grid to use.
+   *                             particle4, used in the chirality check.
+   * @param gridIndex            index of the grid to use.
    * @return index of the torsion-torsion term added.
    */
   public int addTorsionTorsion(
@@ -102,7 +103,9 @@ public class TorsionTorsionForce extends Force {
         chiralCheckAtomIndex, gridIndex);
   }
 
-  /** Release the native force owned by this façade. */
+  /**
+   * Release the native force owned by this façade.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_AmoebaTorsionTorsionForce_destroy);
@@ -169,15 +172,15 @@ public class TorsionTorsionForce extends Force {
   /**
    * Replace a torsion-torsion term's particle indices and grid index.
    *
-   * @param index torsion-torsion term index.
-   * @param particle1 first particle in the torsion-torsion chain.
-   * @param particle2 second particle in the chain.
-   * @param particle3 central particle in the chain.
-   * @param particle4 fourth particle in the chain.
-   * @param particle5 fifth particle in the chain.
+   * @param index                torsion-torsion term index.
+   * @param particle1            first particle in the torsion-torsion chain.
+   * @param particle2            second particle in the chain.
+   * @param particle3            central particle in the chain.
+   * @param particle4            fourth particle in the chain.
+   * @param particle5            fifth particle in the chain.
    * @param chiralCheckAtomIndex particle connected to particle3 but not particle2 or particle4,
-   *     used for the chirality check.
-   * @param gridIndex index of the energy grid used by this term.
+   *                             used for the chirality check.
+   * @param gridIndex            index of the energy grid used by this term.
    */
   public void setTorsionTorsionParameters(
       int index, int particle1, int particle2, int particle3, int particle4, int particle5,
@@ -196,7 +199,7 @@ public class TorsionTorsionForce extends Force {
    * and derivatives. Energies are in OpenMM energy units.
    *
    * @param gridIndex index of the grid to replace.
-   * @param grid caller-owned native grid handle; its contents are copied into the force.
+   * @param grid      caller-owned native grid handle; its contents are copied into the force.
    * @throws NullPointerException if {@code grid} is null.
    */
   public void setTorsionTorsionGrid(int gridIndex, DoubleArray3D grid) {
@@ -209,7 +212,7 @@ public class TorsionTorsionForce extends Force {
    * caller retains ownership of the supplied handle.
    *
    * @param gridIndex index of the grid to replace.
-   * @param grid valid caller-owned native {@code OpenMM_3D_DoubleArray} handle.
+   * @param grid      valid caller-owned native {@code OpenMM_3D_DoubleArray} handle.
    */
   public void setTorsionTorsionGrid(int gridIndex, MemorySegment grid) {
     OpenMMNative.OpenMM_AmoebaTorsionTorsionForce_setTorsionTorsionGrid(

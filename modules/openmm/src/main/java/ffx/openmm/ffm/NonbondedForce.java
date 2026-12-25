@@ -160,12 +160,12 @@ public class NonbondedForce extends Force {
    * @param particle1     index of the first particle in the interaction.
    * @param particle2     index of the second particle in the interaction.
    * @param chargeProduct scaled product of the particle charges (strength of the Coulomb interaction), in
-   *     proton-charge units squared.
+   *                      proton-charge units squared.
    * @param sigma         Lennard-Jones sigma, in nm.
    * @param epsilon       Lennard-Jones epsilon (well depth), in kJ/mol.
    * @param replace       if true, an existing exception for the same pair is replaced; if false, OpenMM raises an
-   *     error in that case. The OpenMM C++ default of {@code false} is not applied by this method; the caller
-   *     must supply the value.
+   *                      error in that case. The OpenMM C++ default of {@code false} is not applied by this method; the caller
+   *                      must supply the value.
    * @return index of the exception that was added.
    */
   public int addException(int particle1, int particle2, double chargeProduct, double sigma,
@@ -193,7 +193,7 @@ public class NonbondedForce extends Force {
    * the given factors.
    *
    * @param bonds          FFM {@link BondArray} of particle-index pairs that are bonded; must not be null.
-   *     The array is only read, and remains owned by the caller.
+   *                       The array is only read, and remains owned by the caller.
    * @param coulomb14Scale factor multiplying the Coulomb interaction of 1-4 pairs.
    * @param lj14Scale      factor multiplying the Lennard-Jones interaction of 1-4 pairs.
    * @throws NullPointerException if {@code bonds} is null.
@@ -369,12 +369,12 @@ public class NonbondedForce extends Force {
    * epsilon changes, after {@link #updateParametersInContext(Context)}; the particle pair cannot change in a context.
    * If the charge product and epsilon are both 0, the interaction is omitted. Cutoffs are never applied to exceptions.
    *
-   * @param index          index of the exception.
-   * @param particle1      index of the first particle in the interaction.
-   * @param particle2      index of the second particle in the interaction.
+   * @param index         index of the exception.
+   * @param particle1     index of the first particle in the interaction.
+   * @param particle2     index of the second particle in the interaction.
    * @param chargeProduct scaled product of the particle charges, in proton-charge units squared.
-   * @param sigma          Lennard-Jones sigma, in nm.
-   * @param epsilon        Lennard-Jones epsilon, in kJ/mol.
+   * @param sigma         Lennard-Jones sigma, in nm.
+   * @param epsilon       Lennard-Jones epsilon, in kJ/mol.
    */
   public void setExceptionParameters(int index, int particle1, int particle2, double chargeProduct, double sigma, double epsilon) {
     OpenMMNative.OpenMM_NonbondedForce_setExceptionParameters(getPointer(), index, particle1, particle2, chargeProduct, sigma, epsilon);
@@ -689,11 +689,11 @@ public class NonbondedForce extends Force {
   /**
    * Add an offset to the parameters of an exception, driven by a global parameter.
    *
-   * @param parameter         name of a global parameter that was already added.
-   * @param exceptionIndex    index of the affected exception.
+   * @param parameter          name of a global parameter that was already added.
+   * @param exceptionIndex     index of the affected exception.
    * @param chargeProductScale scale; this times the parameter value is added to the exception's charge product.
-   * @param sigmaScale        scale; this times the parameter value is added to the exception's sigma.
-   * @param epsilonScale      scale; this times the parameter value is added to the exception's epsilon.
+   * @param sigmaScale         scale; this times the parameter value is added to the exception's sigma.
+   * @param epsilonScale       scale; this times the parameter value is added to the exception's epsilon.
    * @return index of the added offset.
    */
   public int addExceptionParameterOffset(String parameter, int exceptionIndex,
@@ -831,7 +831,7 @@ public class NonbondedForce extends Force {
    * be changed. New particles and exceptions cannot be added through this method.</p>
    *
    * @param context live context created from a system containing this force; must not be null.
-   * @throws NullPointerException if {@code context} is null.
+   * @throws NullPointerException  if {@code context} is null.
    * @throws IllegalStateException if this force or the context has been destroyed.
    */
   public void updateParametersInContext(Context context) {

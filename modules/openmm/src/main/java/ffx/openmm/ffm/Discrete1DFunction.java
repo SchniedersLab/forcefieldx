@@ -58,7 +58,9 @@ public class Discrete1DFunction extends TabulatedFunction {
     super(create(values));
   }
 
-  /** Destroy the native discrete function. */
+  /**
+   * Destroy the native discrete function.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_Discrete1DFunction_destroy);

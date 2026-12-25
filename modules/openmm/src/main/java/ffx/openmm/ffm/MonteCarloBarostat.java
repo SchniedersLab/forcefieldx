@@ -70,7 +70,7 @@ public class MonteCarloBarostat extends Force {
    * @param pressure    default pressure acting on the system, in bar.
    * @param temperature default temperature at which the system is maintained, in K.
    * @param frequency   frequency, in time steps, at which Monte Carlo pressure changes are attempted; 0 disables
-   *     the barostat.
+   *                    the barostat.
    */
   public MonteCarloBarostat(double pressure, double temperature, int frequency) {
     super(create(pressure, temperature, frequency));
@@ -85,7 +85,7 @@ public class MonteCarloBarostat extends Force {
    *
    * @param context live context of the system; must not be null.
    * @return instantaneous pressure, in bar (the header states no unit for this return value; bar is the unit of the
-   *     barostat pressure).
+   * barostat pressure).
    * @throws NullPointerException if {@code context} is null.
    */
   public double computeCurrentPressure(Context context) {

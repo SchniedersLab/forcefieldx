@@ -107,7 +107,7 @@ public class HarmonicBondForce extends Force {
    *
    * @param index index of the bond for which to get parameters.
    * @return a {@link BondParameters} record holding the particle indices, equilibrium length in nm and force
-   *     constant in kJ/(mol nm^2).
+   * constant in kJ/(mol nm^2).
    */
   public BondParameters getBondParameters(int index) {
     try (Arena arena = Arena.ofConfined()) {
@@ -174,7 +174,7 @@ public class HarmonicBondForce extends Force {
    * set of particles involved in a bond cannot be changed and new bonds cannot be added.</p>
    *
    * @param context live context created from a system containing this force; must not be null.
-   * @throws NullPointerException if {@code context} is null.
+   * @throws NullPointerException  if {@code context} is null.
    * @throws IllegalStateException if this force or the context has been destroyed.
    */
   public void updateParametersInContext(Context context) {

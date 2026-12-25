@@ -137,7 +137,9 @@ public class MultipoleForce extends Force {
         axisType, multipoleAtomZ, multipoleAtomX, multipoleAtomY, thole, dampingFactor, polarity);
   }
 
-  /** Release the native force owned by this façade. */
+  /**
+   * Release the native force owned by this façade.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_AmoebaMultipoleForce_destroy);
@@ -224,7 +226,7 @@ public class MultipoleForce extends Force {
    * @param context Context at which the potential is evaluated.
    * @param points  caller-owned native array of evaluation positions in nanometers.
    * @return caller-owned native array of electrostatic potentials in kilojoules per mole per
-   *     elementary charge; destroy it when no longer needed.
+   * elementary charge; destroy it when no longer needed.
    * @throws NullPointerException if either argument is null.
    */
   public DoubleArray getElectrostaticPotential(Context context, Vec3Array points) {
@@ -264,7 +266,7 @@ public class MultipoleForce extends Force {
    *
    * @param context        Context from which induced dipoles are obtained.
    * @param inducedDipoles destination native vector array sized for the force particles; each
-   *     vector contains an induced dipole in elementary-charge nanometers.
+   *                       vector contains an induced dipole in elementary-charge nanometers.
    * @throws NullPointerException if either argument is null.
    */
   public void getInducedDipoles(Context context, Vec3Array inducedDipoles) {
@@ -277,7 +279,7 @@ public class MultipoleForce extends Force {
    *
    * @param context Context providing positions and local-frame orientations.
    * @param dipoles destination native vector array sized for the force particles; each vector
-   *     contains a permanent dipole in elementary-charge nanometers.
+   *                contains a permanent dipole in elementary-charge nanometers.
    * @throws NullPointerException if either argument is null.
    */
   public void getLabFramePermanentDipoles(Context context, Vec3Array dipoles) {
@@ -357,7 +359,7 @@ public class MultipoleForce extends Force {
    * configured grid values are ignored and selected automatically from the Ewald error tolerance.
    *
    * @return copied Ewald alpha and grid dimensions; alpha zero requests automatic parameter
-   *     selection.
+   * selection.
    */
   public PmeParameters getPMEParameters() {
     return readPmeParameters(null);
@@ -418,8 +420,8 @@ public class MultipoleForce extends Force {
    *
    * @param context Context at which system moments are computed.
    * @param moments destination native double array for the moment values: charge in elementary
-   *     charges, dipole in elementary-charge nanometers, and quadrupole in elementary-charge
-   *     nanometers squared.
+   *                charges, dipole in elementary-charge nanometers, and quadrupole in elementary-charge
+   *                nanometers squared.
    * @throws NullPointerException if either argument is null.
    */
   public void getSystemMultipoleMoments(Context context, DoubleArray moments) {
@@ -432,7 +434,7 @@ public class MultipoleForce extends Force {
    *
    * @param context Context at which total dipoles are evaluated.
    * @param dipoles destination native vector array sized for the system particles; each vector
-   *     contains a total dipole in elementary-charge nanometers.
+   *                contains a total dipole in elementary-charge nanometers.
    * @throws NullPointerException if either argument is null.
    */
   public void getTotalDipoles(Context context, Vec3Array dipoles) {
@@ -440,13 +442,13 @@ public class MultipoleForce extends Force {
         getPointer(), context.getPointer(), dipoles.getPointer());
   }
 
-  @Deprecated
   /**
    * Set the legacy Ewald alpha parameter.
    *
    * @param aewald Ewald separation parameter in inverse nanometers.
    * @deprecated Use {@link #setPMEParameters(double, int, int, int)}.
    */
+  @Deprecated
   public void setAEwald(double aewald) {
     OpenMMNative.OpenMM_AmoebaMultipoleForce_setAEwald(getPointer(), aewald);
   }

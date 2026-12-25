@@ -38,6 +38,7 @@
 package ffx.openmm.ffm;
 
 import ffx.openmm.ffm.bindings.OpenMMNative;
+
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -64,14 +65,15 @@ public class CustomTorsionForce extends Force {
   /**
    * Snapshot of a torsion's ordered particle indices and per-torsion values.
    *
-   * @param particle1 first particle index
-   * @param particle2 second particle index
-   * @param particle3 third particle index
-   * @param particle4 fourth particle index
+   * @param particle1  first particle index
+   * @param particle2  second particle index
+   * @param particle3  third particle index
+   * @param particle4  fourth particle index
    * @param parameters copied values in declaration order
    */
   public record TorsionParameters(
-      int particle1, int particle2, int particle3, int particle4, double[] parameters) {}
+      int particle1, int particle2, int particle3, int particle4, double[] parameters) {
+  }
 
   /**
    * Create a custom torsion force.
@@ -105,7 +107,7 @@ public class CustomTorsionForce extends Force {
   /**
    * Declare an expression-wide parameter with a default for newly created contexts.
    *
-   * @param name expression parameter name
+   * @param name         expression parameter name
    * @param defaultValue initial value; units are determined by the expression
    * @return index assigned to the declaration
    */
@@ -118,7 +120,7 @@ public class CustomTorsionForce extends Force {
   /**
    * Declare a global parameter from a caller-owned NUL-terminated UTF-8 name.
    *
-   * @param name live native name segment, borrowed for this call
+   * @param name         live native name segment, borrowed for this call
    * @param defaultValue initial value
    * @return index assigned to the declaration
    */
@@ -152,10 +154,10 @@ public class CustomTorsionForce extends Force {
   /**
    * Add an ordered four-particle torsion and its per-torsion values.
    *
-   * @param particle1 first particle index
-   * @param particle2 second particle index
-   * @param particle3 third particle index
-   * @param particle4 fourth particle index
+   * @param particle1  first particle index
+   * @param particle2  second particle index
+   * @param particle3  third particle index
+   * @param particle4  fourth particle index
    * @param parameters values in declaration order, copied for this call; one per declaration
    * @return index assigned to the torsion
    */
@@ -169,10 +171,10 @@ public class CustomTorsionForce extends Force {
   /**
    * Add a torsion using a caller-owned native array borrowed for this call.
    *
-   * @param particle1 first particle index
-   * @param particle2 second particle index
-   * @param particle3 third particle index
-   * @param particle4 fourth particle index
+   * @param particle1  first particle index
+   * @param particle2  second particle index
+   * @param particle3  third particle index
+   * @param particle4  fourth particle index
    * @param parameters per-torsion values in declaration order
    * @return index assigned to the torsion
    */
@@ -182,62 +184,82 @@ public class CustomTorsionForce extends Force {
         getPointer(), particle1, particle2, particle3, particle4, parameters.getPointer());
   }
 
-  /** Destroy the native force and release its owned resources. */
+  /**
+   * Destroy the native force and release its owned resources.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_CustomTorsionForce_destroy);
   }
 
-  /** @return Java copy of the current energy expression. */
+  /**
+   * @return Java copy of the current energy expression.
+   */
   public String getEnergyFunction() {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomTorsionForce_getEnergyFunction(getPointer()));
   }
 
-  /** @param index derivative index, from zero to count minus one
-   *  @return copied name of the differentiated global parameter */
+  /**
+   * @param index derivative index, from zero to count minus one
+   * @return copied name of the differentiated global parameter
+   */
   public String getEnergyParameterDerivativeName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomTorsionForce_getEnergyParameterDerivativeName(
             getPointer(), index));
   }
 
-  /** @param index global-parameter index
-   *  @return default value for newly created contexts */
+  /**
+   * @param index global-parameter index
+   * @return default value for newly created contexts
+   */
   public double getGlobalParameterDefaultValue(int index) {
     return OpenMMNative.OpenMM_CustomTorsionForce_getGlobalParameterDefaultValue(
         getPointer(), index);
   }
 
-  /** @param index global-parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index global-parameter index
+   * @return copied parameter name
+   */
   public String getGlobalParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomTorsionForce_getGlobalParameterName(getPointer(), index));
   }
 
-  /** @return number of requested global-parameter energy derivatives */
+  /**
+   * @return number of requested global-parameter energy derivatives
+   */
   public int getNumEnergyParameterDerivatives() {
     return OpenMMNative.OpenMM_CustomTorsionForce_getNumEnergyParameterDerivatives(getPointer());
   }
 
-  /** @return number of declared global parameters */
+  /**
+   * @return number of declared global parameters
+   */
   public int getNumGlobalParameters() {
     return OpenMMNative.OpenMM_CustomTorsionForce_getNumGlobalParameters(getPointer());
   }
 
-  /** @return number of declared per-torsion parameters and values required per torsion */
+  /**
+   * @return number of declared per-torsion parameters and values required per torsion
+   */
   public int getNumPerTorsionParameters() {
     return OpenMMNative.OpenMM_CustomTorsionForce_getNumPerTorsionParameters(getPointer());
   }
 
-  /** @return number of torsions stored in this force */
+  /**
+   * @return number of torsions stored in this force
+   */
   public int getNumTorsions() {
     return OpenMMNative.OpenMM_CustomTorsionForce_getNumTorsions(getPointer());
   }
 
-  /** @param index per-torsion parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index per-torsion parameter index
+   * @return copied parameter name
+   */
   public String getPerTorsionParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomTorsionForce_getPerTorsionParameterName(getPointer(), index));
@@ -266,55 +288,76 @@ public class CustomTorsionForce extends Force {
     }
   }
 
-  /** Replace the expression; existing contexts must be recreated to use it.
-   * @param energy OpenMM custom expression; {@code theta} is in radians */
+  /**
+   * Replace the expression; existing contexts must be recreated to use it.
+   *
+   * @param energy OpenMM custom expression; {@code theta} is in radians
+   */
   public void setEnergyFunction(String energy) {
     OpenMMStrings.withUtf8String(energy,
         value -> OpenMMNative.OpenMM_CustomTorsionForce_setEnergyFunction(getPointer(), value));
   }
 
-  /** Replace the expression from a caller-owned NUL-terminated UTF-8 segment.
-   * @param energy live native expression segment, borrowed for this call */
+  /**
+   * Replace the expression from a caller-owned NUL-terminated UTF-8 segment.
+   *
+   * @param energy live native expression segment, borrowed for this call
+   */
   public void setEnergyFunction(MemorySegment energy) {
     OpenMMNative.OpenMM_CustomTorsionForce_setEnergyFunction(getPointer(), energy);
   }
 
-  /** Set the default used in future contexts, not the current value of existing contexts.
-   * @param index global-parameter index
-   * @param defaultValue new default value */
+  /**
+   * Set the default used in future contexts, not the current value of existing contexts.
+   *
+   * @param index        global-parameter index
+   * @param defaultValue new default value
+   */
   public void setGlobalParameterDefaultValue(int index, double defaultValue) {
     OpenMMNative.OpenMM_CustomTorsionForce_setGlobalParameterDefaultValue(
         getPointer(), index, defaultValue);
   }
 
-  /** Rename a global parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a global parameter; existing contexts are not reconfigured.
+   *
    * @param index global-parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setGlobalParameterName(int index, String name) {
     OpenMMStrings.withUtf8String(name,
         value -> OpenMMNative.OpenMM_CustomTorsionForce_setGlobalParameterName(
             getPointer(), index, value));
   }
 
-  /** Rename a global parameter using a live NUL-terminated UTF-8 segment.
+  /**
+   * Rename a global parameter using a live NUL-terminated UTF-8 segment.
+   *
    * @param index global-parameter index
-   * @param name caller-owned segment borrowed for this call */
+   * @param name  caller-owned segment borrowed for this call
+   */
   public void setGlobalParameterName(int index, MemorySegment name) {
     OpenMMNative.OpenMM_CustomTorsionForce_setGlobalParameterName(getPointer(), index, name);
   }
 
-  /** Rename a per-torsion parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a per-torsion parameter; existing contexts are not reconfigured.
+   *
    * @param index per-torsion parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setPerTorsionParameterName(int index, String name) {
     OpenMMStrings.withUtf8String(name,
         value -> OpenMMNative.OpenMM_CustomTorsionForce_setPerTorsionParameterName(
             getPointer(), index, value));
   }
 
-  /** Rename a per-torsion parameter using a live NUL-terminated UTF-8 segment.
+  /**
+   * Rename a per-torsion parameter using a live NUL-terminated UTF-8 segment.
+   *
    * @param index per-torsion parameter index
-   * @param name caller-owned segment borrowed for this call */
+   * @param name  caller-owned segment borrowed for this call
+   */
   public void setPerTorsionParameterName(int index, MemorySegment name) {
     OpenMMNative.OpenMM_CustomTorsionForce_setPerTorsionParameterName(getPointer(), index, name);
   }
@@ -322,15 +365,15 @@ public class CustomTorsionForce extends Force {
   /**
    * Replace one torsion's ordered indices and all its parameter values.
    *
-   * @param index stored torsion index
-   * @param particle1 first particle index
-   * @param particle2 second particle index
-   * @param particle3 third particle index
-   * @param particle4 fourth particle index
+   * @param index      stored torsion index
+   * @param particle1  first particle index
+   * @param particle2  second particle index
+   * @param particle3  third particle index
+   * @param particle4  fourth particle index
    * @param parameters replacement values in declaration order, copied during this call
    */
   public void setTorsionParameters(int index, int particle1, int particle2, int particle3,
-      int particle4, double[] parameters) {
+                                   int particle4, double[] parameters) {
     try (DoubleArray values = CustomForceParameters.toNative(parameters)) {
       setTorsionParameters(index, particle1, particle2, particle3, particle4, values);
     }
@@ -339,21 +382,24 @@ public class CustomTorsionForce extends Force {
   /**
    * Replace a torsion from a caller-owned native parameter array borrowed for this call.
    *
-   * @param index stored torsion index
-   * @param particle1 first particle index
-   * @param particle2 second particle index
-   * @param particle3 third particle index
-   * @param particle4 fourth particle index
+   * @param index      stored torsion index
+   * @param particle1  first particle index
+   * @param particle2  second particle index
+   * @param particle3  third particle index
+   * @param particle4  fourth particle index
    * @param parameters replacement values in declaration order
    */
   public void setTorsionParameters(int index, int particle1, int particle2, int particle3,
-      int particle4, DoubleArray parameters) {
+                                   int particle4, DoubleArray parameters) {
     OpenMMNative.OpenMM_CustomTorsionForce_setTorsionParameters(
         getPointer(), index, particle1, particle2, particle3, particle4, parameters.getPointer());
   }
 
-  /** Set whether torsion geometry uses periodic minimum-image displacements.
-   * @param periodic {@code true} to use periodic displacements */
+  /**
+   * Set whether torsion geometry uses periodic minimum-image displacements.
+   *
+   * @param periodic {@code true} to use periodic displacements
+   */
   public void setUsesPeriodicBoundaryConditions(boolean periodic) {
     OpenMMNative.OpenMM_CustomTorsionForce_setUsesPeriodicBoundaryConditions(
         getPointer(), OpenMMBooleans.toNative(periodic));
@@ -363,7 +409,7 @@ public class CustomTorsionForce extends Force {
    * Apply supported per-torsion value changes to an existing context.
    *
    * @param context context containing this force; no-op if it has no native context pointer.
-   *     Does not propagate expression, topology, declaration, or global-default changes.
+   *                Does not propagate expression, topology, declaration, or global-default changes.
    */
   public void updateParametersInContext(Context context) {
     CustomForceParameters.updateContext(context,
@@ -371,7 +417,9 @@ public class CustomTorsionForce extends Force {
             getPointer(), value));
   }
 
-  /** @return {@code true} if periodic boundary conditions are enabled. */
+  /**
+   * @return {@code true} if periodic boundary conditions are enabled.
+   */
   @Override
   public boolean usesPeriodicBoundaryConditions() {
     return OpenMMBooleans.fromNative(

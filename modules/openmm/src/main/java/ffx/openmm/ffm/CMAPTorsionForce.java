@@ -38,6 +38,7 @@
 package ffx.openmm.ffm;
 
 import ffx.openmm.ffm.bindings.OpenMMNative;
+
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -55,29 +56,34 @@ public class CMAPTorsionForce extends Force {
   /**
    * A CMAP map's size and copied energy values.
    *
-   * @param size number of grid points along each angle dimension
+   * @param size   number of grid points along each angle dimension
    * @param energy Java-owned copy of {@code size*size} energies in kJ/mol, laid out as
-   *     {@code energy[i + size*j]}; {@code i} indexes the first angle and {@code j} the second
-   *     angle, at grid angles {@code i*2*pi/size} and {@code j*2*pi/size}
+   *               {@code energy[i + size*j]}; {@code i} indexes the first angle and {@code j} the second
+   *               angle, at grid angles {@code i*2*pi/size} and {@code j*2*pi/size}
    */
-  public record MapParameters(int size, double[] energy) {}
+  public record MapParameters(int size, double[] energy) {
+  }
+
   /**
    * A torsion term's map and particle indices.
    *
    * @param map index of the energy map used by this torsion term
-   * @param a1 first particle of the first dihedral
-   * @param a2 second particle of the first dihedral
-   * @param a3 third particle of the first dihedral
-   * @param a4 fourth particle of the first dihedral
-   * @param b1 first particle of the second dihedral
-   * @param b2 second particle of the second dihedral
-   * @param b3 third particle of the second dihedral
-   * @param b4 fourth particle of the second dihedral
+   * @param a1  first particle of the first dihedral
+   * @param a2  second particle of the first dihedral
+   * @param a3  third particle of the first dihedral
+   * @param a4  fourth particle of the first dihedral
+   * @param b1  first particle of the second dihedral
+   * @param b2  second particle of the second dihedral
+   * @param b3  third particle of the second dihedral
+   * @param b4  fourth particle of the second dihedral
    */
   public record TorsionParameters(
-      int map, int a1, int a2, int a3, int a4, int b1, int b2, int b3, int b4) {}
+      int map, int a1, int a2, int a3, int a4, int b1, int b2, int b3, int b4) {
+  }
 
-  /** Create an empty CMAP torsion force with no maps or torsion terms. */
+  /**
+   * Create an empty CMAP torsion force with no maps or torsion terms.
+   */
   public CMAPTorsionForce() {
     super(create());
   }
@@ -85,10 +91,10 @@ public class CMAPTorsionForce extends Force {
   /**
    * Add a square energy map.
    *
-   * @param size number of grid points along each angle dimension
+   * @param size   number of grid points along each angle dimension
    * @param energy native array containing {@code size*size} energies in kJ/mol, laid out as
-   *     {@code energy[i + size*j]}; {@code i} indexes the first angle and {@code j} the second,
-   *     sampled at {@code i*2*pi/size} and {@code j*2*pi/size}
+   *               {@code energy[i + size*j]}; {@code i} indexes the first angle and {@code j} the second,
+   *               sampled at {@code i*2*pi/size} and {@code j*2*pi/size}
    * @return index of the newly added map
    */
   public int addMap(int size, DoubleArray energy) {
@@ -99,9 +105,9 @@ public class CMAPTorsionForce extends Force {
   /**
    * Add an energy map from a caller-provided native double-array handle.
    *
-   * @param size number of grid points along each angle dimension
+   * @param size   number of grid points along each angle dimension
    * @param energy native handle to {@code size*size} kJ/mol values in
-   *     {@code i + size*j} order; the handle remains caller-owned
+   *               {@code i + size*j} order; the handle remains caller-owned
    * @return index of the newly added map
    */
   public int addMap(int size, MemorySegment energy) {
@@ -112,7 +118,7 @@ public class CMAPTorsionForce extends Force {
    * Add an energy map from Java values; the values are copied into temporary native storage and
    * OpenMM retains its own map data.
    *
-   * @param size number of grid points along each angle dimension
+   * @param size   number of grid points along each angle dimension
    * @param energy {@code size*size} energies in kJ/mol, in {@code i + size*j} order
    * @return index of the newly added map
    */
@@ -126,14 +132,14 @@ public class CMAPTorsionForce extends Force {
    * Add a torsion term using the specified map and ordered particle quartets.
    *
    * @param map index of a previously added energy map
-   * @param a1 first particle of the first dihedral
-   * @param a2 second particle of the first dihedral
-   * @param a3 third particle of the first dihedral
-   * @param a4 fourth particle of the first dihedral
-   * @param b1 first particle of the second dihedral
-   * @param b2 second particle of the second dihedral
-   * @param b3 third particle of the second dihedral
-   * @param b4 fourth particle of the second dihedral
+   * @param a1  first particle of the first dihedral
+   * @param a2  second particle of the first dihedral
+   * @param a3  third particle of the first dihedral
+   * @param a4  fourth particle of the first dihedral
+   * @param b1  first particle of the second dihedral
+   * @param b2  second particle of the second dihedral
+   * @param b3  third particle of the second dihedral
+   * @param b4  fourth particle of the second dihedral
    * @return index of the newly added torsion term
    */
   public int addTorsion(
@@ -142,7 +148,9 @@ public class CMAPTorsionForce extends Force {
         getPointer(), map, a1, a2, a3, a4, b1, b2, b3, b4);
   }
 
-  /** Destroy the native CMAP force. */
+  /**
+   * Destroy the native CMAP force.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_CMAPTorsionForce_destroy);
@@ -153,7 +161,7 @@ public class CMAPTorsionForce extends Force {
    *
    * @param index index of the map
    * @return map size and copied {@code size*size} energies in kJ/mol and {@code i + size*j}
-   *     order
+   * order
    */
   public MapParameters getMapParameters(int index) {
     try (Arena arena = Arena.ofConfined(); DoubleArray energy = new DoubleArray(0)) {
@@ -167,9 +175,9 @@ public class CMAPTorsionForce extends Force {
   /**
    * Copy map values into a caller-owned native array and return the map size.
    *
-   * @param index index of the map
+   * @param index  index of the map
    * @param energy destination native array, which must have capacity for the map's
-   *     {@code size*size} energies; the caller retains ownership
+   *               {@code size*size} energies; the caller retains ownership
    * @return number of grid points along each map dimension
    */
   public int getMapParameters(int index, DoubleArray energy) {
@@ -184,9 +192,9 @@ public class CMAPTorsionForce extends Force {
   /**
    * Copy map values into a caller-owned native array handle and return the map size.
    *
-   * @param index index of the map
+   * @param index  index of the map
    * @param energy destination native array handle, which must have capacity for the map's
-   *     {@code size*size} energies; the caller retains ownership
+   *               {@code size*size} energies; the caller retains ownership
    * @return number of grid points along each map dimension
    */
   public int getMapParameters(int index, MemorySegment energy) {
@@ -198,12 +206,16 @@ public class CMAPTorsionForce extends Force {
     }
   }
 
-  /** @return number of energy maps currently defined */
+  /**
+   * @return number of energy maps currently defined
+   */
   public int getNumMaps() {
     return OpenMMNative.OpenMM_CMAPTorsionForce_getNumMaps(getPointer());
   }
 
-  /** @return number of CMAP torsion terms currently defined */
+  /**
+   * @return number of CMAP torsion terms currently defined
+   */
   public int getNumTorsions() {
     return OpenMMNative.OpenMM_CMAPTorsionForce_getNumTorsions(getPointer());
   }
@@ -236,10 +248,10 @@ public class CMAPTorsionForce extends Force {
   /**
    * Replace the values and size of an existing map.
    *
-   * @param index index of the map
-   * @param size number of grid points along each angle dimension
+   * @param index  index of the map
+   * @param size   number of grid points along each angle dimension
    * @param energy native array containing {@code size*size} kJ/mol energies in
-   *     {@code i + size*j} order
+   *               {@code i + size*j} order
    */
   public void setMapParameters(int index, int size, DoubleArray energy) {
     OpenMMNative.OpenMM_CMAPTorsionForce_setMapParameters(
@@ -249,10 +261,10 @@ public class CMAPTorsionForce extends Force {
   /**
    * Replace an existing map using a caller-provided native array handle.
    *
-   * @param index index of the map
-   * @param size number of grid points along each angle dimension
+   * @param index  index of the map
+   * @param size   number of grid points along each angle dimension
    * @param energy native handle to {@code size*size} kJ/mol energies in {@code i + size*j} order;
-   *     the handle remains caller-owned
+   *               the handle remains caller-owned
    */
   public void setMapParameters(int index, int size, MemorySegment energy) {
     OpenMMNative.OpenMM_CMAPTorsionForce_setMapParameters(
@@ -262,8 +274,8 @@ public class CMAPTorsionForce extends Force {
   /**
    * Replace an existing map from Java values, copied through temporary native storage.
    *
-   * @param index index of the map
-   * @param size number of grid points along each angle dimension
+   * @param index  index of the map
+   * @param size   number of grid points along each angle dimension
    * @param energy {@code size*size} kJ/mol energies in {@code i + size*j} order
    */
   public void setMapParameters(int index, int size, double[] energy) {
@@ -276,15 +288,15 @@ public class CMAPTorsionForce extends Force {
    * Replace an existing torsion's map and ordered particle indices.
    *
    * @param index index of the torsion term to replace
-   * @param map index of the energy map to use
-   * @param a1 first particle of the first dihedral
-   * @param a2 second particle of the first dihedral
-   * @param a3 third particle of the first dihedral
-   * @param a4 fourth particle of the first dihedral
-   * @param b1 first particle of the second dihedral
-   * @param b2 second particle of the second dihedral
-   * @param b3 third particle of the second dihedral
-   * @param b4 fourth particle of the second dihedral
+   * @param map   index of the energy map to use
+   * @param a1    first particle of the first dihedral
+   * @param a2    second particle of the first dihedral
+   * @param a3    third particle of the first dihedral
+   * @param a4    fourth particle of the first dihedral
+   * @param b1    first particle of the second dihedral
+   * @param b2    second particle of the second dihedral
+   * @param b3    third particle of the second dihedral
+   * @param b4    fourth particle of the second dihedral
    */
   public void setTorsionParameters(
       int index, int map, int a1, int a2, int a3, int a4, int b1, int b2, int b3, int b4) {
@@ -310,7 +322,7 @@ public class CMAPTorsionForce extends Force {
    * number of maps or torsions.
    *
    * @param context context to update; this FFM wrapper performs no update if it has no native
-   *     context handle
+   *                context handle
    */
   public void updateParametersInContext(Context context) {
     CustomForceParameters.updateContext(

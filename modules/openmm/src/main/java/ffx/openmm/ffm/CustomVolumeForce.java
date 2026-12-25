@@ -38,6 +38,7 @@
 package ffx.openmm.ffm;
 
 import ffx.openmm.ffm.bindings.OpenMMNative;
+
 import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -67,94 +68,126 @@ public class CustomVolumeForce extends Force {
     super(create(energy));
   }
 
-  /** Declare an expression-wide parameter with a default for newly created contexts.
-   * @param name expression parameter name
+  /**
+   * Declare an expression-wide parameter with a default for newly created contexts.
+   *
+   * @param name         expression parameter name
    * @param defaultValue initial value, in expression-consistent units
-   * @return index assigned to the parameter */
+   * @return index assigned to the parameter
+   */
   public int addGlobalParameter(String name, double defaultValue) {
     return withStringResult(name, value ->
         OpenMMNative.OpenMM_CustomVolumeForce_addGlobalParameter(
             getPointer(), value, defaultValue));
   }
 
-  /** Declare a global parameter from a caller-owned NUL-terminated UTF-8 name segment.
-   * @param name name segment borrowed during the call
+  /**
+   * Declare a global parameter from a caller-owned NUL-terminated UTF-8 name segment.
+   *
+   * @param name         name segment borrowed during the call
    * @param defaultValue initial value
-   * @return index assigned to the parameter */
+   * @return index assigned to the parameter
+   */
   public int addGlobalParameter(MemorySegment name, double defaultValue) {
     return OpenMMNative.OpenMM_CustomVolumeForce_addGlobalParameter(
         getPointer(), name, defaultValue);
   }
 
-  /** Destroy this force. */
-  /** Destroy the native force and release its owned resources. */
+  /**
+   * Destroy the native force and release its owned resources.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_CustomVolumeForce_destroy);
   }
 
-  /** @return copied current energy expression */
+  /**
+   * @return copied current energy expression
+   */
   public String getEnergyFunction() {
     return OpenMMStrings.copy(OpenMMNative.OpenMM_CustomVolumeForce_getEnergyFunction(getPointer()));
   }
 
-  /** @param index global-parameter index
-   *  @return default for newly created contexts */
+  /**
+   * @param index global-parameter index
+   * @return default for newly created contexts
+   */
   public double getGlobalParameterDefaultValue(int index) {
     return OpenMMNative.OpenMM_CustomVolumeForce_getGlobalParameterDefaultValue(
         getPointer(), index);
   }
 
-  /** @param index global-parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index global-parameter index
+   * @return copied parameter name
+   */
   public String getGlobalParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomVolumeForce_getGlobalParameterName(getPointer(), index));
   }
 
-  /** @return number of declared global parameters */
+  /**
+   * @return number of declared global parameters
+   */
   public int getNumGlobalParameters() {
     return OpenMMNative.OpenMM_CustomVolumeForce_getNumGlobalParameters(getPointer());
   }
 
-  /** Replace the expression; recreate contexts to use it.
-   * @param energy custom expression in terms of box variables and global parameters */
+  /**
+   * Replace the expression; recreate contexts to use it.
+   *
+   * @param energy custom expression in terms of box variables and global parameters
+   */
   public void setEnergyFunction(String energy) {
     withString(energy, value ->
         OpenMMNative.OpenMM_CustomVolumeForce_setEnergyFunction(getPointer(), value));
   }
 
-  /** Replace the expression from a caller-owned NUL-terminated UTF-8 segment borrowed for the call.
-   * @param energy live native expression segment */
+  /**
+   * Replace the expression from a caller-owned NUL-terminated UTF-8 segment borrowed for the call.
+   *
+   * @param energy live native expression segment
+   */
   public void setEnergyFunction(MemorySegment energy) {
     OpenMMNative.OpenMM_CustomVolumeForce_setEnergyFunction(getPointer(), energy);
   }
 
-  /** Set the default for future contexts; existing context values are unchanged.
+  /**
+   * Set the default for future contexts; existing context values are unchanged.
+   *
    * @param index global-parameter index
-   * @param value new default */
+   * @param value new default
+   */
   public void setGlobalParameterDefaultValue(int index, double value) {
     OpenMMNative.OpenMM_CustomVolumeForce_setGlobalParameterDefaultValue(
         getPointer(), index, value);
   }
 
-  /** Rename a global parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a global parameter; existing contexts are not reconfigured.
+   *
    * @param index global-parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setGlobalParameterName(int index, String name) {
     withString(name, value ->
         OpenMMNative.OpenMM_CustomVolumeForce_setGlobalParameterName(
             getPointer(), index, value));
   }
 
-  /** Rename a parameter from a caller-owned NUL-terminated UTF-8 segment.
+  /**
+   * Rename a parameter from a caller-owned NUL-terminated UTF-8 segment.
+   *
    * @param index global-parameter index
-   * @param name segment borrowed during the call */
+   * @param name  segment borrowed during the call
+   */
   public void setGlobalParameterName(int index, MemorySegment name) {
     OpenMMNative.OpenMM_CustomVolumeForce_setGlobalParameterName(getPointer(), index, name);
   }
 
-  /** @return always {@code true}; this force depends on the periodic box. */
+  /**
+   * @return always {@code true}; this force depends on the periodic box.
+   */
   @Override
   public boolean usesPeriodicBoundaryConditions() {
     return OpenMMBooleans.fromNative(

@@ -71,7 +71,7 @@ public class WcaDispersionForce extends Force {
   /**
    * Add parameters for a particle.
    *
-   * @param radius particle radius in nanometers.
+   * @param radius  particle radius in nanometers.
    * @param epsilon particle well depth in kilojoules per mole.
    * @return index of the added particle.
    */
@@ -225,8 +225,8 @@ public class WcaDispersionForce extends Force {
    * Replace parameters for a particle.
    *
    * @param particleIndex particle index.
-   * @param radius particle radius in nanometers.
-   * @param epsilon particle well depth in kilojoules per mole.
+   * @param radius        particle radius in nanometers.
+   * @param epsilon       particle well depth in kilojoules per mole.
    */
   public void setParticleParameters(int particleIndex, double radius, double epsilon) {
     OpenMMNative.OpenMM_AmoebaWcaDispersionForce_setParticleParameters(getPointer(),
@@ -295,7 +295,7 @@ public class WcaDispersionForce extends Force {
   /**
    * Per-particle WCA dispersion parameters.
    *
-   * @param radius particle radius in nanometers.
+   * @param radius  particle radius in nanometers.
    * @param epsilon particle well depth in kilojoules per mole.
    */
   public record ParticleParameters(double radius, double epsilon) {

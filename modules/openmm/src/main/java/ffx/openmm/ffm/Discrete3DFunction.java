@@ -55,17 +55,19 @@ public class Discrete3DFunction extends TabulatedFunction {
    * Create a discrete function from dimensions and x-fastest values. The array is copied to
    * native storage and must contain {@code xsize*ysize*zsize} elements.
    *
-   * @param xsize number of table elements along x
-   * @param ysize number of table elements along y
-   * @param zsize number of table elements along z
+   * @param xsize  number of table elements along x
+   * @param ysize  number of table elements along y
+   * @param zsize  number of table elements along z
    * @param values table values in x-fastest order,
-   *     {@code values[i + xsize*j + xsize*ysize*k] = f(i,j,k)}
+   *               {@code values[i + xsize*j + xsize*ysize*k] = f(i,j,k)}
    */
   public Discrete3DFunction(int xsize, int ysize, int zsize, double[] values) {
     super(create(xsize, ysize, zsize, values));
   }
 
-  /** Destroy the native discrete function. */
+  /**
+   * Destroy the native discrete function.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_Discrete3DFunction_destroy);
@@ -92,11 +94,11 @@ public class Discrete3DFunction extends TabulatedFunction {
    * Replace the dimensions and x-fastest table values. The array is copied to native storage and
    * must contain {@code xsize*ysize*zsize} elements.
    *
-   * @param xsize number of table elements along x
-   * @param ysize number of table elements along y
-   * @param zsize number of table elements along z
+   * @param xsize  number of table elements along x
+   * @param ysize  number of table elements along y
+   * @param zsize  number of table elements along z
    * @param values table values in x-fastest order,
-   *     {@code values[i + xsize*j + xsize*ysize*k] = f(i,j,k)}
+   *               {@code values[i + xsize*j + xsize*ysize*k] = f(i,j,k)}
    */
   public void setFunctionParameters(int xsize, int ysize, int zsize, double[] values) {
     try (DoubleArray nativeValues = toNative(values)) {
@@ -109,9 +111,9 @@ public class Discrete3DFunction extends TabulatedFunction {
    * Copied table values and dimensions.
    *
    * @param values Java-owned copy of table values in x-fastest order
-   * @param xsize number of table elements along x
-   * @param ysize number of table elements along y
-   * @param zsize number of table elements along z
+   * @param xsize  number of table elements along x
+   * @param ysize  number of table elements along y
+   * @param zsize  number of table elements along z
    */
   public record Parameters(double[] values, int xsize, int ysize, int zsize) {
   }

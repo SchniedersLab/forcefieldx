@@ -47,8 +47,11 @@ package ffx.openmm.ffm;
  */
 final class CustomForceParameters {
 
-  /** Prevent construction of this static helper class. */
-  private CustomForceParameters() {}
+  /**
+   * Prevent construction of this static helper class.
+   */
+  private CustomForceParameters() {
+  }
 
   /**
    * Allocate a native double array and copy every Java value into it.
@@ -84,7 +87,7 @@ final class CustomForceParameters {
    * <p>A context without a handle is silently ignored, matching the legacy façade's guard.
    *
    * @param context context to inspect
-   * @param update operation receiving the context's borrowed native handle
+   * @param update  operation receiving the context's borrowed native handle
    */
   static void updateContext(Context context, java.util.function.Consumer<java.lang.foreign.MemorySegment> update) {
     if (context.hasContextPointer()) {

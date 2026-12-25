@@ -58,17 +58,19 @@ public class Continuous1DFunction extends TabulatedFunction {
    * A natural cubic spline interpolates between adjacent values. Unless {@code periodic} is true,
    * the function is zero outside this interval. The input array is copied to native storage.
    *
-   * @param values uniformly spaced function values, with the first at {@code min} and last at
-   *     {@code max}
-   * @param min x coordinate of the first table element
-   * @param max x coordinate of the last table element
+   * @param values   uniformly spaced function values, with the first at {@code min} and last at
+   *                 {@code max}
+   * @param min      x coordinate of the first table element
+   * @param max      x coordinate of the last table element
    * @param periodic whether the native function treats the interpolated function as periodic
    */
   public Continuous1DFunction(double[] values, double min, double max, boolean periodic) {
     super(create(values, min, max, periodic));
   }
 
-  /** Destroy the native continuous function. */
+  /**
+   * Destroy the native continuous function.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_Continuous1DFunction_destroy);
@@ -95,9 +97,9 @@ public class Continuous1DFunction extends TabulatedFunction {
    * periodicity setting is not changed by this method.
    *
    * @param values uniformly spaced function values, with the first at {@code min} and last at
-   *     {@code max}
-   * @param min x coordinate of the first table element
-   * @param max x coordinate of the last table element
+   *               {@code max}
+   * @param min    x coordinate of the first table element
+   * @param max    x coordinate of the last table element
    */
   public void setFunctionParameters(double[] values, double min, double max) {
     try (DoubleArray nativeValues = toNative(values)) {
@@ -110,8 +112,8 @@ public class Continuous1DFunction extends TabulatedFunction {
    * Copied parameters defining a one-dimensional continuous function.
    *
    * @param values Java-owned copy of the uniformly spaced function values
-   * @param min x coordinate of the first table element
-   * @param max x coordinate of the last table element
+   * @param min    x coordinate of the first table element
+   * @param max    x coordinate of the last table element
    */
   public record Parameters(double[] values, double min, double max) {
   }

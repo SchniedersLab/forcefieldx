@@ -38,6 +38,7 @@
 package ffx.openmm.ffm;
 
 import ffx.openmm.ffm.bindings.OpenMMNative;
+
 import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -69,25 +70,28 @@ public class CustomCompoundBondForce extends Force {
   /**
    * Snapshot of a bond's ordered particle indices and per-bond values.
    *
-   * @param particles copied particle indices in expression order
+   * @param particles  copied particle indices in expression order
    * @param parameters copied values in per-bond declaration order
    */
-  public record BondParameters(int[] particles, double[] parameters) {}
+  public record BondParameters(int[] particles, double[] parameters) {
+  }
+
   /**
    * Legacy continuous-function definition.
    *
-   * @param name function name referenced by an expression
+   * @param name   function name referenced by an expression
    * @param values copied tabulated values
-   * @param min lower bound of the function's input domain
-   * @param max upper bound of the function's input domain
+   * @param min    lower bound of the function's input domain
+   * @param max    upper bound of the function's input domain
    */
-  public record FunctionParameters(String name, double[] values, double min, double max) {}
+  public record FunctionParameters(String name, double[] values, double min, double max) {
+  }
 
   /**
    * Create a custom force for bonds with a fixed particle count.
    *
    * @param numParticles number and ordering length of particles in each bond
-   * @param energy custom energy expression
+   * @param energy       custom energy expression
    */
   public CustomCompoundBondForce(int numParticles, String energy) {
     super(create(numParticles, energy));
@@ -96,7 +100,7 @@ public class CustomCompoundBondForce extends Force {
   /**
    * Add a bond using caller-owned native arrays.
    *
-   * @param particles native array containing exactly {@code numParticles} ordered particle indices
+   * @param particles  native array containing exactly {@code numParticles} ordered particle indices
    * @param parameters native array containing one value per declared per-bond parameter
    * @return index assigned to the bond
    */
@@ -108,7 +112,7 @@ public class CustomCompoundBondForce extends Force {
   /**
    * Add a bond from Java arrays; both arrays are copied to temporary native storage.
    *
-   * @param particles ordered particle indices; length must equal the constructor count
+   * @param particles  ordered particle indices; length must equal the constructor count
    * @param parameters per-bond values in declaration order
    * @return index assigned to the bond
    */
@@ -119,21 +123,27 @@ public class CustomCompoundBondForce extends Force {
     }
   }
 
-  /** Request energy differentiation with respect to an already declared global parameter.
-   * @param name exact global parameter name */
+  /**
+   * Request energy differentiation with respect to an already declared global parameter.
+   *
+   * @param name exact global parameter name
+   */
   public void addEnergyParameterDerivative(String name) {
     withString(name, value ->
         OpenMMNative.OpenMM_CustomCompoundBondForce_addEnergyParameterDerivative(
             getPointer(), value));
   }
 
-  /** Add a legacy continuous function; prefer {@link #addTabulatedFunction(String, TabulatedFunction)}.
+  /**
+   * Add a legacy continuous function; prefer {@link #addTabulatedFunction(String, TabulatedFunction)}.
    * The supplied native array is borrowed synchronously.
-   * @param name function name
+   *
+   * @param name   function name
    * @param values native function values
-   * @param min lower input-domain bound
-   * @param max upper input-domain bound
-   * @return function index */
+   * @param min    lower input-domain bound
+   * @param max    upper input-domain bound
+   * @return function index
+   */
   @Deprecated
   public int addFunction(String name, DoubleArray values, double min, double max) {
     return withStringResult(name, nativeName ->
@@ -141,12 +151,15 @@ public class CustomCompoundBondForce extends Force {
             getPointer(), nativeName, values.getPointer(), min, max));
   }
 
-  /** Add a legacy continuous function from a caller-owned native value-array segment.
-   * @param name function name
+  /**
+   * Add a legacy continuous function from a caller-owned native value-array segment.
+   *
+   * @param name   function name
    * @param values caller-owned native value array, borrowed for the call
-   * @param min lower input-domain bound
-   * @param max upper input-domain bound
-   * @return function index */
+   * @param min    lower input-domain bound
+   * @param max    upper input-domain bound
+   * @return function index
+   */
   @Deprecated
   public int addFunction(String name, MemorySegment values, double min, double max) {
     return withStringResult(name, nativeName ->
@@ -154,13 +167,16 @@ public class CustomCompoundBondForce extends Force {
             getPointer(), nativeName, values, min, max));
   }
 
-  /** Add a legacy continuous function using caller-owned NUL-terminated UTF-8 name and value-array
+  /**
+   * Add a legacy continuous function using caller-owned NUL-terminated UTF-8 name and value-array
    * segments borrowed during the call.
-   * @param name native function-name segment
+   *
+   * @param name   native function-name segment
    * @param values native value-array segment
-   * @param min lower input-domain bound
-   * @param max upper input-domain bound
-   * @return function index */
+   * @param min    lower input-domain bound
+   * @param max    upper input-domain bound
+   * @return function index
+   */
   @Deprecated
   public int addFunction(
       MemorySegment name, MemorySegment values, double min, double max) {
@@ -168,29 +184,38 @@ public class CustomCompoundBondForce extends Force {
         getPointer(), name, values, min, max);
   }
 
-  /** Declare an expression-wide parameter with a default for newly created contexts.
-   * @param name expression parameter name
+  /**
+   * Declare an expression-wide parameter with a default for newly created contexts.
+   *
+   * @param name         expression parameter name
    * @param defaultValue initial value, using expression-consistent units
-   * @return declaration index */
+   * @return declaration index
+   */
   public int addGlobalParameter(String name, double defaultValue) {
     return withStringResult(name, value ->
         OpenMMNative.OpenMM_CustomCompoundBondForce_addGlobalParameter(
             getPointer(), value, defaultValue));
   }
 
-  /** Declare a per-bond parameter; every bond supplies one value in declaration order.
+  /**
+   * Declare a per-bond parameter; every bond supplies one value in declaration order.
+   *
    * @param name parameter name
-   * @return declaration index */
+   * @return declaration index
+   */
   public int addPerBondParameter(String name) {
     return withStringResult(name, value ->
         OpenMMNative.OpenMM_CustomCompoundBondForce_addPerBondParameter(
             getPointer(), value));
   }
 
-  /** Add a tabulated function and transfer its native ownership to this force.
-   * @param name expression-visible function name
+  /**
+   * Add a tabulated function and transfer its native ownership to this force.
+   *
+   * @param name     expression-visible function name
    * @param function wrapper invalidated after ownership transfer
-   * @return function index */
+   * @return function index
+   */
   public int addTabulatedFunction(String name, TabulatedFunction function) {
     int index = withStringResult(name, value ->
         OpenMMNative.OpenMM_CustomCompoundBondForce_addTabulatedFunction(
@@ -199,34 +224,43 @@ public class CustomCompoundBondForce extends Force {
     return index;
   }
 
-  /** Add a function from a Java name and native handle; native ownership transfers to this force,
+  /**
+   * Add a function from a Java name and native handle; native ownership transfers to this force,
    * but this overload does not invalidate an associated Java wrapper.
-   * @param name function name
-   * @param function native function handle */
+   *
+   * @param name     function name
+   * @param function native function handle
+   */
   public int addTabulatedFunction(String name, MemorySegment function) {
     return withStringResult(name, nativeName ->
         OpenMMNative.OpenMM_CustomCompoundBondForce_addTabulatedFunction(
             getPointer(), nativeName, function));
   }
 
-  /** Add a function from caller-owned handles; native function ownership transfers to this force,
+  /**
+   * Add a function from caller-owned handles; native function ownership transfers to this force,
    * but an associated Java wrapper is not invalidated automatically.
-   * @param name NUL-terminated UTF-8 name segment, borrowed synchronously
-   * @param function native function handle */
+   *
+   * @param name     NUL-terminated UTF-8 name segment, borrowed synchronously
+   * @param function native function handle
+   */
   public int addTabulatedFunction(MemorySegment name, MemorySegment function) {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_addTabulatedFunction(
         getPointer(), name, function);
   }
 
-  /** Destroy this force. */
-  /** Destroy the native force and its owned child resources. */
+  /**
+   * Destroy the native force and its owned child resources.
+   */
   @Override
   public void destroy() {
     destroy(OpenMMNative::OpenMM_CustomCompoundBondForce_destroy);
   }
 
-  /** @param index bond index
-   *  @return independent copies of ordered particle indices and per-bond values */
+  /**
+   * @param index bond index
+   * @return independent copies of ordered particle indices and per-bond values
+   */
   public BondParameters getBondParameters(int index) {
     try (IntArray particles = new IntArray(0); DoubleArray parameters = new DoubleArray(0)) {
       OpenMMNative.OpenMM_CustomCompoundBondForce_getBondParameters(
@@ -235,23 +269,30 @@ public class CustomCompoundBondForce extends Force {
     }
   }
 
-  /** Copy bond values to caller-owned native arrays with sufficient capacities.
-   * @param index bond index
-   * @param particles output array for ordered particle indices
-   * @param parameters output array for per-bond values */
+  /**
+   * Copy bond values to caller-owned native arrays with sufficient capacities.
+   *
+   * @param index      bond index
+   * @param particles  output array for ordered particle indices
+   * @param parameters output array for per-bond values
+   */
   public void getBondParameters(int index, IntArray particles, DoubleArray parameters) {
     OpenMMNative.OpenMM_CustomCompoundBondForce_getBondParameters(
         getPointer(), index, particles.getPointer(), parameters.getPointer());
   }
 
-  /** @return copied current energy expression */
+  /**
+   * @return copied current energy expression
+   */
   public String getEnergyFunction() {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCompoundBondForce_getEnergyFunction(getPointer()));
   }
 
-  /** @param index derivative index
-   *  @return copied differentiated global parameter name */
+  /**
+   * @param index derivative index
+   * @return copied differentiated global parameter name
+   */
   public String getEnergyParameterDerivativeName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCompoundBondForce_getEnergyParameterDerivativeName(
@@ -271,112 +312,148 @@ public class CustomCompoundBondForce extends Force {
         "OpenMM_CustomCompoundBondForce_getFunctionParameters has an incompatible char** output ABI.");
   }
 
-  /** @param index global parameter index
-   *  @return default value used for newly created contexts */
+  /**
+   * @param index global parameter index
+   * @return default value used for newly created contexts
+   */
   public double getGlobalParameterDefaultValue(int index) {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getGlobalParameterDefaultValue(
         getPointer(), index);
   }
 
-  /** @param index global parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index global parameter index
+   * @return copied parameter name
+   */
   public String getGlobalParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCompoundBondForce_getGlobalParameterName(getPointer(), index));
   }
 
-  /** @return number of stored compound bonds */
+  /**
+   * @return number of stored compound bonds
+   */
   public int getNumBonds() {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getNumBonds(getPointer());
   }
 
-  /** @return number of requested global-parameter derivatives */
+  /**
+   * @return number of requested global-parameter derivatives
+   */
   public int getNumEnergyParameterDerivatives() {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getNumEnergyParameterDerivatives(
         getPointer());
   }
 
-  /** @return legacy function count (deprecated alias for tabulated functions) */
+  /**
+   * @return legacy function count (deprecated alias for tabulated functions)
+   */
   @Deprecated
   public int getNumFunctions() {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getNumFunctions(getPointer());
   }
 
-  /** @return number of global parameter declarations */
+  /**
+   * @return number of global parameter declarations
+   */
   public int getNumGlobalParameters() {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getNumGlobalParameters(getPointer());
   }
 
-  /** @return fixed number of ordered particles in each bond */
+  /**
+   * @return fixed number of ordered particles in each bond
+   */
   public int getNumParticlesPerBond() {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getNumParticlesPerBond(getPointer());
   }
 
-  /** @return number of per-bond declarations and values required in each bond */
+  /**
+   * @return number of per-bond declarations and values required in each bond
+   */
   public int getNumPerBondParameters() {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getNumPerBondParameters(getPointer());
   }
 
-  /** @return number of registered tabulated functions */
+  /**
+   * @return number of registered tabulated functions
+   */
   public int getNumTabulatedFunctions() {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getNumTabulatedFunctions(getPointer());
   }
 
-  /** @param index per-bond parameter index
-   *  @return copied parameter name */
+  /**
+   * @param index per-bond parameter index
+   * @return copied parameter name
+   */
   public String getPerBondParameterName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCompoundBondForce_getPerBondParameterName(
             getPointer(), index));
   }
 
-  /** @param index function index
-   *  @return borrowed force-owned function handle; do not destroy it */
+  /**
+   * @param index function index
+   * @return borrowed force-owned function handle; do not destroy it
+   */
   public MemorySegment getTabulatedFunction(int index) {
     return OpenMMNative.OpenMM_CustomCompoundBondForce_getTabulatedFunction(getPointer(), index);
   }
 
-  /** @param index function index
-   *  @return copied function name */
+  /**
+   * @param index function index
+   * @return copied function name
+   */
   public String getTabulatedFunctionName(int index) {
     return OpenMMStrings.copy(
         OpenMMNative.OpenMM_CustomCompoundBondForce_getTabulatedFunctionName(
             getPointer(), index));
   }
 
-  /** Replace one bond's ordered particle indices and all per-bond values; native arrays are
+  /**
+   * Replace one bond's ordered particle indices and all per-bond values; native arrays are
    * borrowed synchronously.
-   * @param index stored bond index
-   * @param particles replacement ordered indices
-   * @param parameters replacement values in declaration order */
+   *
+   * @param index      stored bond index
+   * @param particles  replacement ordered indices
+   * @param parameters replacement values in declaration order
+   */
   public void setBondParameters(int index, IntArray particles, DoubleArray parameters) {
     OpenMMNative.OpenMM_CustomCompoundBondForce_setBondParameters(
         getPointer(), index, particles.getPointer(), parameters.getPointer());
   }
 
-  /** Replace bond values from caller-owned segments borrowed during the call.
-   * @param index stored bond index
-   * @param particles native ordered-index array
-   * @param parameters native per-bond value array */
+  /**
+   * Replace bond values from caller-owned segments borrowed during the call.
+   *
+   * @param index      stored bond index
+   * @param particles  native ordered-index array
+   * @param parameters native per-bond value array
+   */
   public void setBondParameters(
       int index, MemorySegment particles, MemorySegment parameters) {
     OpenMMNative.OpenMM_CustomCompoundBondForce_setBondParameters(
         getPointer(), index, particles, parameters);
   }
 
-  /** Replace the expression; recreate contexts to use the new expression.
-   * @param energy OpenMM custom energy expression */
+  /**
+   * Replace the expression; recreate contexts to use the new expression.
+   *
+   * @param energy OpenMM custom energy expression
+   */
   public void setEnergyFunction(String energy) {
     withString(energy, value ->
         OpenMMNative.OpenMM_CustomCompoundBondForce_setEnergyFunction(getPointer(), value));
   }
 
-  /** Replace a legacy continuous-function definition; prefer tabulated-function APIs.
-   * @param index legacy function index
-   * @param name function name
+  /**
+   * Replace a legacy continuous-function definition; prefer tabulated-function APIs.
+   *
+   * @param index  legacy function index
+   * @param name   function name
    * @param values native values, borrowed during the call
-   * @param min lower input-domain bound
-   * @param max upper input-domain bound */
+   * @param min    lower input-domain bound
+   * @param max    upper input-domain bound
+   */
   @Deprecated
   public void setFunctionParameters(
       int index, String name, DoubleArray values, double min, double max) {
@@ -385,12 +462,15 @@ public class CustomCompoundBondForce extends Force {
             getPointer(), index, nativeName, values.getPointer(), min, max));
   }
 
-  /** Replace a legacy function from a caller-owned native value-array segment borrowed for this call.
-   * @param index legacy function index
-   * @param name function name
+  /**
+   * Replace a legacy function from a caller-owned native value-array segment borrowed for this call.
+   *
+   * @param index  legacy function index
+   * @param name   function name
    * @param values native value-array segment
-   * @param min lower input-domain bound
-   * @param max upper input-domain bound */
+   * @param min    lower input-domain bound
+   * @param max    upper input-domain bound
+   */
   @Deprecated
   public void setFunctionParameters(
       int index, String name, MemorySegment values, double min, double max) {
@@ -399,12 +479,15 @@ public class CustomCompoundBondForce extends Force {
             getPointer(), index, nativeName, values, min, max));
   }
 
-  /** Replace a legacy function using caller-owned NUL-terminated name and value-array segments.
-   * @param index legacy function index
-   * @param name native name segment
+  /**
+   * Replace a legacy function using caller-owned NUL-terminated name and value-array segments.
+   *
+   * @param index  legacy function index
+   * @param name   native name segment
    * @param values native values segment
-   * @param min lower input-domain bound
-   * @param max upper input-domain bound */
+   * @param min    lower input-domain bound
+   * @param max    upper input-domain bound
+   */
   @Deprecated
   public void setFunctionParameters(
       int index, MemorySegment name, MemorySegment values, double min, double max) {
@@ -412,51 +495,69 @@ public class CustomCompoundBondForce extends Force {
         getPointer(), index, name, values, min, max);
   }
 
-  /** Set the default for new contexts, not the current value in live contexts.
+  /**
+   * Set the default for new contexts, not the current value in live contexts.
+   *
    * @param index global parameter index
-   * @param value new default */
+   * @param value new default
+   */
   public void setGlobalParameterDefaultValue(int index, double value) {
     OpenMMNative.OpenMM_CustomCompoundBondForce_setGlobalParameterDefaultValue(
         getPointer(), index, value);
   }
 
-  /** Rename a global parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a global parameter; existing contexts are not reconfigured.
+   *
    * @param index global parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setGlobalParameterName(int index, String name) {
     withString(name, value ->
         OpenMMNative.OpenMM_CustomCompoundBondForce_setGlobalParameterName(
             getPointer(), index, value));
   }
 
-  /** Rename a per-bond parameter; existing contexts are not reconfigured.
+  /**
+   * Rename a per-bond parameter; existing contexts are not reconfigured.
+   *
    * @param index per-bond parameter index
-   * @param name new expression name */
+   * @param name  new expression name
+   */
   public void setPerBondParameterName(int index, String name) {
     withString(name, value ->
         OpenMMNative.OpenMM_CustomCompoundBondForce_setPerBondParameterName(
             getPointer(), index, value));
   }
 
-  /** Enable periodic minimum-image displacements for the bond geometry.
-   * @param periodic {@code true} enables periodic displacements */
+  /**
+   * Enable periodic minimum-image displacements for the bond geometry.
+   *
+   * @param periodic {@code true} enables periodic displacements
+   */
   public void setUsesPeriodicBoundaryConditions(boolean periodic) {
     OpenMMNative.OpenMM_CustomCompoundBondForce_setUsesPeriodicBoundaryConditions(
         getPointer(), OpenMMBooleans.toNative(periodic));
   }
 
-  /** Set the native integer boolean flag (zero disables; nonzero enables periodic displacements).
-   * @param periodic native boolean integer */
+  /**
+   * Set the native integer boolean flag (zero disables; nonzero enables periodic displacements).
+   *
+   * @param periodic native boolean integer
+   */
   public void setUsesPeriodicBoundaryConditions(int periodic) {
     OpenMMNative.OpenMM_CustomCompoundBondForce_setUsesPeriodicBoundaryConditions(
         getPointer(), periodic);
   }
 
-  /** Apply only per-bond parameter values and tabulated values in an existing context. Particle
+  /**
+   * Apply only per-bond parameter values and tabulated values in an existing context. Particle
    * membership/order cannot change and bonds cannot be added; tabulated-function dimensions and
    * domain/range must remain unchanged.
+   *
    * @param context context containing this force; no-op if no native context pointer is present.
-   *     Expression, topology, declarations, and global defaults are not propagated. */
+   *                Expression, topology, declarations, and global defaults are not propagated.
+   */
   public void updateParametersInContext(Context context) {
     CustomForceParameters.updateContext(
         context, pointer ->
@@ -464,7 +565,9 @@ public class CustomCompoundBondForce extends Force {
                 getPointer(), pointer));
   }
 
-  /** @return {@code true} if periodic boundary conditions are enabled for bond geometry. */
+  /**
+   * @return {@code true} if periodic boundary conditions are enabled for bond geometry.
+   */
   @Override
   public boolean usesPeriodicBoundaryConditions() {
     return OpenMMBooleans.fromNative(

@@ -63,7 +63,7 @@ public abstract class TabulatedFunction extends OpenMMHandle {
    * Get whether this tabulated function is periodic.
    *
    * @return whether this function is configured as periodic; the behavior of periodicity depends
-   *         on the concrete function type.
+   * on the concrete function type.
    */
   public boolean getPeriodic() {
     return OpenMMBooleans.fromNative(

@@ -89,7 +89,7 @@ public class CompoundIntegrator extends Integrator {
    *
    * @param integrator live integrator to add; must not be null and must not already be owned elsewhere.
    * @return index of the integrator that was added.
-   * @throws NullPointerException if {@code integrator} is null.
+   * @throws NullPointerException  if {@code integrator} is null.
    * @throws IllegalStateException if {@code integrator} or this object has been destroyed.
    */
   public int addIntegrator(Integrator integrator) {
@@ -178,7 +178,7 @@ public class CompoundIntegrator extends Integrator {
    * Set the constraint tolerance on the current integrator.
    *
    * @param tolerance distance tolerance within which constraints are maintained, as a fraction of the constrained
-   *     distance (per the OpenMM header).
+   *                  distance (per the OpenMM header).
    */
   @Override
   public void setConstraintTolerance(double tolerance) {

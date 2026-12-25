@@ -110,7 +110,7 @@ public class PeriodicTorsionForce extends Force {
    *
    * @param index index of the torsion for which to get parameters.
    * @return a {@link TorsionParameters} record holding the four particle indices, periodicity, phase in radians and
-   *     force constant.
+   * force constant.
    */
   public TorsionParameters getTorsionParameters(int index) {
     try (Arena a = Arena.ofConfined()) {
@@ -170,7 +170,7 @@ public class PeriodicTorsionForce extends Force {
    * set of particles involved in a torsion cannot be changed and new torsions cannot be added.</p>
    *
    * @param context live context created from a system containing this force; must not be null.
-   * @throws NullPointerException if {@code context} is null.
+   * @throws NullPointerException  if {@code context} is null.
    * @throws IllegalStateException if this force or the context has been destroyed.
    */
   public void updateParametersInContext(Context context) {

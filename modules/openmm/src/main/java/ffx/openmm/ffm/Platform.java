@@ -206,7 +206,7 @@ public class Platform extends OpenMMHandle {
   /**
    * Get the value of a platform-specific property for a context.
    *
-   * @param context live context whose platform property is queried.
+   * @param context  live context whose platform property is queried.
    * @param property non-null property name.
    * @return copied property value.
    */
@@ -220,7 +220,7 @@ public class Platform extends OpenMMHandle {
 
   /**
    * @return relative platform speed estimate; OpenMM's reference implementation uses 1.0 and
-   *         other platforms report an estimate relative to it.
+   * other platforms report an estimate relative to it.
    */
   public double getSpeed() {
     return OpenMMNative.OpenMM_Platform_getSpeed(getPointer());
@@ -281,7 +281,7 @@ public class Platform extends OpenMMHandle {
   /**
    * Set the value of a platform-specific property for a context.
    *
-   * @param context live context to configure.
+   * @param context  live context to configure.
    * @param property non-null property name.
    * @param value    non-null property value.
    */

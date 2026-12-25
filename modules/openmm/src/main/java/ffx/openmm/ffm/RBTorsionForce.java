@@ -172,7 +172,7 @@ public class RBTorsionForce extends Force {
    * set of particles involved in a torsion cannot be changed and new torsions cannot be added.</p>
    *
    * @param context live context created from a system containing this force; must not be null.
-   * @throws NullPointerException if {@code context} is null.
+   * @throws NullPointerException  if {@code context} is null.
    * @throws IllegalStateException if this force or the context has been destroyed.
    */
   public void updateParametersInContext(Context context) {

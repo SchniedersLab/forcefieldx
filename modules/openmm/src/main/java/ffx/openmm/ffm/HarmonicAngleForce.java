@@ -105,7 +105,7 @@ public class HarmonicAngleForce extends Force {
    *
    * @param index index of the angle for which to get parameters.
    * @return an {@link AngleParameters} record holding the three particle indices, equilibrium angle in radians and
-   *     force constant in kJ/(mol radian^2).
+   * force constant in kJ/(mol radian^2).
    */
   public AngleParameters getAngleParameters(int index) {
     try (Arena arena = Arena.ofConfined()) {
@@ -166,7 +166,7 @@ public class HarmonicAngleForce extends Force {
    * set of particles involved in a angle cannot be changed and new angles cannot be added.</p>
    *
    * @param context live context created from a system containing this force; must not be null.
-   * @throws NullPointerException if {@code context} is null.
+   * @throws NullPointerException  if {@code context} is null.
    * @throws IllegalStateException if this force or the context has been destroyed.
    */
   public void updateParametersInContext(Context context) {
