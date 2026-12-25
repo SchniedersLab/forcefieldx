@@ -399,10 +399,9 @@ public class Atom extends MSNode implements Comparable<Atom> {
    */
   private boolean electrostatics = true;
   /**
-   * If true, this atom is part of a molecule whose intramolecular energetics are treated by a neural
-   * network potential.
+   * If true, this atom is part of a molecule whose intramolecular energetics are treated by an MLP.
    */
-  private boolean neuralNetwork = false;
+  private boolean mlp = false;
   /**
    * If this List is not empty, then the atom is at a special position. The list contains the index
    * of the symmetry operators that leave the atom (or an atom in this atom's molecule)
@@ -2048,26 +2047,23 @@ public class Atom extends MSNode implements Comparable<Atom> {
   }
 
   /**
-   * If true, this atom is part of a molecule whose intramolecular interactions are handled by a
-   * neural network.
+   * If true, this atom is part of a molecule whose interactions are handled by an MLP.
    *
-   * @return true if this atom is part of a molecule whose intramolecular interactions are handled by
-   * a neural network.
+   * @return true if this atom is part of a molecule whose interactions are handled by
+   * an MLP.
    */
-  public boolean isNeuralNetwork() {
-    return neuralNetwork;
+  public boolean isMLP() {
+    return mlp;
   }
 
   /**
-   * If true, this atom is part of a molecule whose intramolecular interactions are handled by a
-   * neural network.
+   * If true, this atom is part of a molecule whose interactions are handled by an MLP.
    *
-   * @param neuralNetwork a boolean.
+   * @param mlp a boolean.
    */
-  public void setNeuralNetwork(boolean neuralNetwork) {
-    this.neuralNetwork = neuralNetwork;
+  public void setMLP(boolean mlp) {
+    this.mlp = mlp;
   }
-
 
   /**
    * If true, this atom is at a special position.

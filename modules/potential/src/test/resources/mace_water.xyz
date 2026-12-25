@@ -1,0 +1,4 @@
+3  Exact ASE H2O geometry for MACE command validation
+1 O 0.0 0.0 0.11926200000000001 1 2 3
+2 H 0.0 0.763239 -0.477047 2 1
+3 H 0.0 -0.763239 -0.477047 2 1

@@ -153,13 +153,13 @@ public abstract class BondedTerm extends MSNode implements BondedEnergy, Compara
   }
 
   /**
-   * This method returns true if any atom is marked as being part of a neural network.
+   * This method returns true if any atom is marked as being part of an MLP.
    *
-   * @return True if any atom is marked as being part of a neural network.
+   * @return True if any atom is marked as being part of an MLP.
    */
-  public boolean isNeuralNetwork() {
+  public boolean isMLP() {
     for (Atom atom : atoms) {
-      if (atom.isNeuralNetwork()) {
+      if (atom.isMLP()) {
         return true;
       }
     }
@@ -167,16 +167,16 @@ public abstract class BondedTerm extends MSNode implements BondedEnergy, Compara
   }
 
   /**
-   * This method removes terms from a list that are marked as being part of a neural network.
+   * This method removes terms from a list that are marked as being part of an MLP.
    *
    * @param list The list to check.
    * @param <T>  The Bonded term class.
    */
-  public static <T extends BondedTerm> void removeNeuralNetworkTerms(List<T> list) {
+  public static <T extends BondedTerm> void removeMLPTerms(List<T> list) {
     // Remove terms handled by a neutral network.
     List<T> removeList = new ArrayList<>();
     for (T term : list) {
-      if (term.isNeuralNetwork()) {
+      if (term.isMLP()) {
         removeList.add(term);
       }
     }

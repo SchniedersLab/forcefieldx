@@ -135,9 +135,9 @@ public class VanDerWaals implements MaskingInterface, LambdaInterface {
    */
   private int[] molecule;
   /**
-   * Flag to indicate the atom is treated by a neural network.
+   * Flag to indicate the atom is treated by an MLP.
    */
-  private boolean[] neuralNetwork;
+  private boolean[] mlpAtoms;
   /**
    * The Force Field that defines the Van der Waals interactions.
    */
@@ -297,7 +297,7 @@ public class VanDerWaals implements MaskingInterface, LambdaInterface {
    *
    * @param atoms              the Atom array to do Van Der Waals calculations on.
    * @param molecule           the molecule number for each atom.
-   * @param neuralNetwork      an array of flags to indicate the atom is treated by a neural network.
+   * @param mlpAtoms           an array of flags to indicate the atom is treated by an MLP.
    * @param crystal            The boundary conditions.
    * @param forceField         the ForceField parameters to apply.
    * @param parallelTeam       The parallel environment.
@@ -308,7 +308,7 @@ public class VanDerWaals implements MaskingInterface, LambdaInterface {
   public VanDerWaals(
       Atom[] atoms,
       int[] molecule,
-      boolean[] neuralNetwork,
+      boolean[] mlpAtoms,
       Crystal crystal,
       ForceField forceField,
       ParallelTeam parallelTeam,
@@ -316,7 +316,7 @@ public class VanDerWaals implements MaskingInterface, LambdaInterface {
       double neighborListCutoff) {
     this.atoms = atoms;
     this.molecule = molecule;
-    this.neuralNetwork = neuralNetwork;
+    this.mlpAtoms = mlpAtoms;
     this.crystal = crystal;
     this.parallelTeam = parallelTeam;
     this.forceField = forceField;
@@ -459,17 +459,17 @@ public class VanDerWaals implements MaskingInterface, LambdaInterface {
     Atom[] atomsExt = esvSystem.getExtendedAtoms();
     int[] moleculeExt = esvSystem.getExtendedMolecule();
 
-    // The combination of an extended system and neural networks are not supported.
-    boolean[] nn = new boolean[atomsExt.length];
-    Arrays.fill(nn, false);
+    // The combination of an extended system and MLP are not supported.
+    boolean[] mlpAtoms = new boolean[atomsExt.length];
+    Arrays.fill(mlpAtoms, false);
     for (Atom a : atomsExt) {
-      if (a.isNeuralNetwork()) {
+      if (a.isMLP()) {
         logger.severe(
-            "The combination of an extended system and neural networks are not supported.");
+            "The combination of an extended system and MLPs are not supported.");
       }
     }
 
-    setAtoms(atomsExt, moleculeExt, nn);
+    setAtoms(atomsExt, moleculeExt, mlpAtoms);
   }
 
   /**
@@ -785,14 +785,13 @@ public class VanDerWaals implements MaskingInterface, LambdaInterface {
    *
    * @param atoms         an array of Atom objects representing the atoms in the system.
    * @param molecule      an array of integers indicating the molecule index for each atom.
-   * @param neuralNetwork an array of flags to indicate if the atom is treated by a neural
-   *                      network.
+   * @param mlpAtoms      an array of flags to indicate if the atom is treated by an MLP.
    */
-  public void setAtoms(Atom[] atoms, int[] molecule, boolean[] neuralNetwork) {
+  public void setAtoms(Atom[] atoms, int[] molecule, boolean[] mlpAtoms) {
     this.atoms = atoms;
     this.nAtoms = atoms.length;
     this.molecule = molecule;
-    this.neuralNetwork = neuralNetwork;
+    this.mlpAtoms = mlpAtoms;
 
     if (nAtoms != molecule.length) {
       logger.warning("Atom and molecule arrays are of different lengths.");
@@ -1664,8 +1663,8 @@ public class VanDerWaals implements MaskingInterface, LambdaInterface {
           final int classI = atomClass[i];
           // Molecule index for atom i.
           final int moleculei = molecule[i];
-          // Neural network identity.
-          boolean iNN = neuralNetwork[i];
+          // MLP identity.
+          boolean iMLP = mlpAtoms[i];
           // Zero out local gradient accumulation variables.
           double gxi = 0.0;
           double gyi = 0.0;
@@ -1694,8 +1693,8 @@ public class VanDerWaals implements MaskingInterface, LambdaInterface {
           final int[] neighbors = list[i];
           for (final int k : neighbors) {
             // Check that atom k is in use.
-            // Do not compute vdW interactions between asymmetric unit neural network atoms.
-            if (!use[k] || (iNN && neuralNetwork[k])) {
+            // Do not compute vdW interactions between asymmetric unit MLP atoms.
+            if (!use[k] || (iMLP && mlpAtoms[k])) {
               continue;
             }
             // Flag to indicate if atom k is effected by an extended system variable.

@@ -216,6 +216,14 @@ public class Constants {
    */
   public static final double HARTREE_TO_KCAL_PER_MOL = 627.5094738898777;
   /**
+   * Conversion factor from electron-volts to Hartree.
+   */
+  public static final double EV_TO_HARTREE = 1.0 / 27.211386245988;
+  /**
+   * Conversion factor from electron-volts to kcal/mol.
+   */
+  public static final double EV_TO_KCAL_PER_MOL = 23.06054783061903;
+  /**
    * Degrees per radian.
    */
   public static final double DEGREES_PER_RADIAN = 180.0 / PI;

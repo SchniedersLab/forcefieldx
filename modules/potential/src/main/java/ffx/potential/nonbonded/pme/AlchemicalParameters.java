@@ -154,7 +154,7 @@ public class AlchemicalParameters {
   public IntegerSchedule vaporEwaldSchedule = null;
 
   public AlchemicalParameters(ForceField forceField, boolean lambdaTerm,
-                              boolean nnTerm, Polarization polarization) {
+                              boolean intraAsuMlpTerm, Polarization polarization) {
     this.polarization = polarization;
 
     AlchemicalMode tempMode;
@@ -254,7 +254,7 @@ public class AlchemicalParameters {
         doLigandGKElec = false;
         doNoLigandCondensedSCF = false;
       }
-    } else if (nnTerm) {
+    } else if (intraAsuMlpTerm) {
       permLambdaAlpha = 0.0;
       permLambdaExponent = 1.0;
       polLambdaExponent = 1.0;
@@ -262,8 +262,7 @@ public class AlchemicalParameters {
       permLambdaEnd = 1.0;
       polLambdaStart = 0.0;
       polLambdaEnd = 1.0;
-      // The LAMBDA_VAPOR_ELEC defines if intramolecular electrostatics of the neural network
-      // atoms in vapor will be removed.
+      // The LAMBDA_VAPOR_ELEC defines if intra-ASU electrostatics of the MLP atoms in vapor will be removed.
       if (mode == AlchemicalMode.OST) {
         doLigandVaporElec = forceField.getBoolean("LIGAND_VAPOR_ELEC", true);
       } else {

@@ -42,7 +42,12 @@ modules/forcefieldx/dependency-reduced-pom.xml
 /amoebabio18_cphmd.prm
 
 python/__pycache__
-python/ANI2x.pt
+python/*.pt
+
+# Optional MLP weights are generated locally, not redistributed.
+/mlp/__pycache__
+/mlp/*.pt
+/mlp/*.model
 
 bin/native-image
 bin/reports

@@ -223,9 +223,9 @@ public class RealSpaceEnergyRegion extends ParallelRegion implements MaskingInte
    */
   private boolean lambdaTerm;
   /**
-   * If nnTerm is true, all intramolecular interactions are treated with a neural network.
+   * If true, isolated-ASU electrostatics are subtracted from the classical remainder.
    */
-  private boolean nnTerm;
+  private boolean intraAsuMlpTerm;
 
   /**
    * The current LambdaMode of this PME instance (or OFF for no lambda dependence).
@@ -437,7 +437,7 @@ public class RealSpaceEnergyRegion extends ParallelRegion implements MaskingInte
       RealSpaceNeighborParameters realSpaceNeighborParameters,
       boolean gradient,
       boolean lambdaTerm,
-      boolean nnTerm,
+      boolean intraAsuMlpTerm,
       LambdaMode lambdaMode,
       Polarization polarization,
       EwaldParameters ewaldParameters,
@@ -478,7 +478,7 @@ public class RealSpaceEnergyRegion extends ParallelRegion implements MaskingInte
     this.realSpaceSchedule = realSpaceNeighborParameters.realSpaceSchedule;
     this.gradient = gradient;
     this.lambdaTerm = lambdaTerm;
-    this.nnTerm = nnTerm;
+    this.intraAsuMlpTerm = intraAsuMlpTerm;
     this.lambdaMode = lambdaMode;
     this.polarization = polarization;
     this.lAlpha = alchemicalParameters.lAlpha;
@@ -878,7 +878,7 @@ public class RealSpaceEnergyRegion extends ParallelRegion implements MaskingInte
           if (soft && doPermanentRealSpace) {
             beta = lAlpha;
             l2 = permanentScale;
-          } else if (nnTerm) {
+          } else if (intraAsuMlpTerm) {
             l2 = permanentScale;
           }
           final double xk = neighborX[k];
@@ -2404,7 +2404,7 @@ public class RealSpaceEnergyRegion extends ParallelRegion implements MaskingInte
           if (soft && doPermanentRealSpace) {
             beta = lAlpha;
             l2 = permanentScale;
-          } else if (nnTerm) {
+          } else if (intraAsuMlpTerm) {
             l2 = permanentScale;
           }
           final double xk = neighborX[k];

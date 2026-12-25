@@ -50,6 +50,7 @@ import ffx.potential.bonded.Atom;
 import ffx.potential.bonded.Bond;
 import ffx.potential.bonded.LambdaInterface;
 import ffx.potential.extended.ExtendedSystem;
+import ffx.potential.mlp.MLPInteractionMode;
 import ffx.potential.nonbonded.pme.AlchemicalParameters;
 import ffx.potential.nonbonded.pme.DirectRegion;
 import ffx.potential.nonbonded.pme.EwaldParameters;
@@ -160,9 +161,9 @@ public class ParticleMeshEwald implements LambdaInterface {
    */
   private final boolean lambdaTerm;
   /**
-   * If nnTerm is true, some atomic interactions are treated with a neural network.
+   * If true, isolated-ASU electrostatics are subtracted from the classical remainder.
    */
-  private final boolean nnTerm;
+  private final boolean intraAsuMlpTerm;
   private final boolean reciprocalSpaceTerm;
   /**
    * Reference to the force field being used.
@@ -526,10 +527,14 @@ public class ParticleMeshEwald implements LambdaInterface {
     lambdaTerm = forceField.getBoolean("ELEC_LAMBDATERM",
         forceField.getBoolean("LAMBDATERM", false));
 
-    nnTerm = forceField.getBoolean("NNTERM", false);
-
-    if (nnTerm && lambdaTerm) {
-      logger.severe(" Use a neural network potential with alchemical simulations is not yet supported.");
+    boolean mlpTerm = forceField.getBoolean("MACETERM", false)
+        || forceField.getBoolean("UMATERM", false)
+        || forceField.getBoolean("AIMNET2TERM", false);
+    intraAsuMlpTerm = mlpTerm
+        && MLPInteractionMode.fromForceField(forceField, crystal).isAsu();
+    if (intraAsuMlpTerm && lambdaTerm) {
+      throw new IllegalArgumentException(
+          "Alchemical lambda terms are not supported with mlp-interactions ASU.");
     }
 
     double aewald = forceField.getDouble("EWALD_ALPHA", DEFAULT_EWALD_COEFFICIENT);
@@ -587,9 +592,9 @@ public class ParticleMeshEwald implements LambdaInterface {
 
     pcgSolver = new PCGSolver(maxThreads, poleps, forceField, nAtoms);
 
-    alchemicalParameters = new AlchemicalParameters(forceField, lambdaTerm, nnTerm, polarization);
-    if (nnTerm) {
-      initNN();
+    alchemicalParameters = new AlchemicalParameters(forceField, lambdaTerm, intraAsuMlpTerm, polarization);
+    if (intraAsuMlpTerm) {
+      initMLP();
     }
 
     String polar = forceField.getString("POLARIZATION", "MUTUAL");
@@ -897,10 +902,10 @@ public class ParticleMeshEwald implements LambdaInterface {
     if (!lambdaTerm) {
       lambdaMode = LambdaMode.OFF;
       energy = computeEnergy(print);
-      if (nnTerm) {
+      if (intraAsuMlpTerm) {
         lambdaMode = LambdaMode.VAPOR;
         double temp = energy;
-        energy = nnElec();
+        energy = intraAsuMlpElec();
         logger.fine(format(" Vacuum energy: %20.8f", energy - temp));
       }
     } else {
@@ -1547,24 +1552,24 @@ public class ParticleMeshEwald implements LambdaInterface {
   /**
    * Initialize a boolean array of soft atoms and, if requested, ligand vapor electrostatics.
    */
-  private void initNN() {
+  private void initMLP() {
 
     // Initialize a boolean array that marks soft atoms.
     StringBuilder sb = new StringBuilder("\n NN Atoms:\n");
-    boolean[] nnAtoms = new boolean[nAtoms];
+    boolean[] mlpAtoms = new boolean[nAtoms];
 
     int count = 0;
     for (int i = 0; i < nAtoms; i++) {
       Atom ai = atoms[i];
-      nnAtoms[i] = ai.isNeuralNetwork();
-      if (nnAtoms[i]) {
+      mlpAtoms[i] = ai.isMLP();
+      if (mlpAtoms[i]) {
         count++;
         sb.append(ai).append("\n");
       }
     }
 
     if (count > 0 && logger.isLoggable(Level.FINE)) {
-      logger.fine(format(" Neural network atom count: %d", count));
+      logger.fine(format(" MLP atom count: %d", count));
       logger.fine(sb.toString());
     }
 
@@ -1576,7 +1581,8 @@ public class ParticleMeshEwald implements LambdaInterface {
       alchemicalParameters.vaporCrystal.setAperiodic(true);
       NeighborList vacuumNeighborList = new NeighborList(alchemicalParameters.vaporCrystal,
           atoms, Double.POSITIVE_INFINITY, 2.0, parallelTeam);
-      vacuumNeighborList.setIntermolecular(false);
+      // The isolated ASU is one cluster, including contacts between independent molecules.
+      vacuumNeighborList.setIntermolecular(true);
 
       alchemicalParameters.vaporLists = new int[1][nAtoms][];
       double[][] coords = new double[1][nAtoms * 3];
@@ -1586,7 +1592,7 @@ public class ParticleMeshEwald implements LambdaInterface {
         coords[0][i * 3 + 2] = atoms[i].getZ();
       }
       boolean print = logger.isLoggable(Level.FINE);
-      vacuumNeighborList.buildList(coords, alchemicalParameters.vaporLists, nnAtoms, true, print);
+      vacuumNeighborList.buildList(coords, alchemicalParameters.vaporLists, mlpAtoms, true, print);
       alchemicalParameters.vaporPermanentSchedule = vacuumNeighborList.getPairwiseSchedule();
       alchemicalParameters.vaporEwaldSchedule = alchemicalParameters.vaporPermanentSchedule;
       alchemicalParameters.vacuumRanges = new Range[maxThreads];
@@ -1790,13 +1796,13 @@ public class ParticleMeshEwald implements LambdaInterface {
   }
 
   /**
-   * Aperiodic electrostatics when using neural networks.
+   * Aperiodic electrostatics when using MLPs.
    * A. Real space with an Ewald coefficient of 0.0 (no reciprocal space).
    * B. Permanent and Polarization scaled by -1.
    */
-  private double nnElec() {
+  private double intraAsuMlpElec() {
     for (int i = 0; i < nAtoms; i++) {
-      use[i] = atoms[i].isNeuralNetwork();
+      use[i] = atoms[i].isMLP();
     }
 
     // Scale the permanent vacuum electrostatics.
@@ -2006,7 +2012,7 @@ public class ParticleMeshEwald implements LambdaInterface {
         globalMultipole, dMultipoledTirationESV, dMultipoledTautomerESV,
         inputDipole, inputDipoleCR, use, molecule,
         ip11, mask12, mask13, mask14, mask15, isSoft, ipdamp, thole, realSpaceNeighborParameters,
-        gradient, lambdaTerm, nnTerm, lambdaMode, polarization,
+        gradient, lambdaTerm, intraAsuMlpTerm, lambdaMode, polarization,
         ewaldParameters, scaleParameters, alchemicalParameters,
         pmeTimings.realSpaceEnergyTime,
         // Output
@@ -2063,7 +2069,7 @@ public class ParticleMeshEwald implements LambdaInterface {
           use, molecule,
           ip11, mask12, mask13, mask14, mask15, isSoft, ipdamp, thole,
           realSpaceNeighborParameters,
-          gradient, false, nnTerm, lambdaMode,
+          gradient, false, intraAsuMlpTerm, lambdaMode,
           polarization, ewaldParameters, scaleParameters, alchemicalParametersGK,
           pmeTimings.realSpaceEnergyTime,
           // Output
@@ -2123,7 +2129,7 @@ public class ParticleMeshEwald implements LambdaInterface {
           realSpaceNeighborParameters,
           gradient,
           false,
-          nnTerm,
+          intraAsuMlpTerm,
           lambdaMode,
           polarization,
           ewaldParameters,

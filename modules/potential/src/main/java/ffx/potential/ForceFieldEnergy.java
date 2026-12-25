@@ -48,8 +48,6 @@ import ffx.crystal.SpaceGroupDefinitions;
 import ffx.crystal.SymOp;
 import ffx.numerics.Constraint;
 import ffx.numerics.math.Double3;
-import ffx.numerics.switching.ConstantSwitch;
-import ffx.numerics.switching.UnivariateSwitchingFunction;
 import ffx.potential.bonded.Angle;
 import ffx.potential.bonded.AngleTorsion;
 import ffx.potential.bonded.Atom;
@@ -69,6 +67,11 @@ import ffx.potential.bonded.UreyBradley;
 import ffx.potential.constraint.CcmaConstraint;
 import ffx.potential.constraint.SettleConstraint;
 import ffx.potential.extended.ExtendedSystem;
+import ffx.potential.mlp.AIMNet2Force;
+import ffx.potential.mlp.MACEForce;
+import ffx.potential.mlp.MLPInteractionMode;
+import ffx.potential.mlp.MLPForce;
+import ffx.potential.mlp.UMAForce;
 import ffx.potential.nonbonded.COMRestraint;
 import ffx.potential.nonbonded.GeneralizedKirkwood;
 import ffx.potential.nonbonded.NCSRestraint;
@@ -78,7 +81,6 @@ import ffx.potential.nonbonded.VanDerWaals;
 import ffx.potential.nonbonded.VanDerWaalsTornado;
 import ffx.potential.openmm.OpenMMEnergy;
 import ffx.potential.parameters.AngleType.AngleMode;
-import ffx.potential.parameters.BondType;
 import ffx.potential.parameters.ForceField;
 import ffx.potential.parameters.ForceField.ELEC_FORM;
 import ffx.potential.terms.AnglePotentialEnergy;
@@ -118,7 +120,7 @@ import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static ffx.potential.bonded.BondedTerm.removeNeuralNetworkTerms;
+import static ffx.potential.bonded.BondedTerm.removeMLPTerms;
 import static ffx.potential.bonded.RestrainPosition.parseRestrainPositions;
 import static ffx.potential.nonbonded.VanDerWaalsForm.DEFAULT_VDW_CUTOFF;
 import static ffx.potential.nonbonded.pme.EwaldParameters.DEFAULT_EWALD_CUTOFF;
@@ -206,9 +208,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
    */
   private final ParticleMeshEwald particleMeshEwald;
   /**
-   * ANI2x Neutral Network Potential.
+   * Machine learning potential evaluator.
    */
-  private final ANIEnergy aniEnergy;
+  private final MLPForce mlpForce;
 
   /**
    * List of constraints to be applied to the system.
@@ -393,9 +395,10 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
   private int nGKInteractions;
 
   /**
-   * Specifies use of an intramolecular neural network.
+   * Specifies use of an MLP.
    */
-  private boolean nnTerm;
+  private boolean mlpTerm;
+  private MLPForce.InteractionPolicy mlpInteractionPolicy;
 
   /**
    * Specifies use of the bond stretch potential.
@@ -539,9 +542,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
   private boolean ncsTerm;
 
   /**
-   * Original state of the neural network energy term flag.
+   * Original state of the MLP energy term flag.
    */
-  private final boolean nnTermOrig;
+  private final boolean mlpTermOrig;
   /**
    * Original state of the RestrainGroup term flag.
    */
@@ -578,7 +581,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
   /**
    * The total neutral network energy.
    */
-  private double nnEnergy;
+  private double mlpEnergy;
   /**
    * The RestrainGroup Energy.
    */
@@ -619,7 +622,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
   /**
    * Time to evaluate the neutral network.
    */
-  private long nnTime;
+  private long mlpTime;
   /**
    * Time to evaluate restrain group term.
    */
@@ -689,16 +692,21 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       assert (i == index);
     }
 
-    // Enforce that the number of threads be less than or equal to the number of atoms.
-    int nThreads = min(nAtoms, numThreads);
-    parallelTeam = new ParallelTeam(nThreads);
-
     ForceField forceField = molecularAssembly.getForceField();
     CompositeConfiguration properties = forceField.getProperties();
     String name = forceField.toString().toUpperCase();
 
-    logger.info(format(" Constructing Force Field %s", name));
-    logger.info(format("\n SMP threads:                        %10d", nThreads));
+    lambdaTerm = forceField.getBoolean("LAMBDATERM", false);
+    lambdaTorsions = forceField.getBoolean("TORSION_LAMBDATERM", false);
+    boolean vdwLambdaTerm = forceField.getBoolean("VDW_LAMBDATERM", lambdaTerm);
+    boolean electrostaticLambdaTerm = forceField.getBoolean("ELEC_LAMBDATERM", lambdaTerm);
+    boolean anyLambdaTerm = lambdaTerm || lambdaTorsions || vdwLambdaTerm || electrostaticLambdaTerm;
+
+    // Enforce that the number of threads be less than or equal to the number of atoms.
+    int nThreads = min(nAtoms, numThreads);
+    parallelTeam = new ParallelTeam(nThreads);
+
+    logger.info(format(" SMP threads:                        %10d", nThreads));
 
     // Rename water protons if requested.
     boolean standardizeAtomNames = properties.getBoolean("standardizeAtomNames", true);
@@ -706,13 +714,16 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       molecularAssembly.renameWaterProtons();
     }
 
-    nnTerm = forceField.getBoolean("NNTERM", false);
-    // For now, all atoms are neural network atoms, or none are.
-    if (nnTerm) {
+    // Select the machine learning potential model, if any.
+    MLPForce.Model mlpModel = MLPForce.selectModel(forceField);
+    mlpTerm = mlpModel != MLPForce.Model.NONE;
+    // For now, all atoms are MLP atoms, or none are.
+    if (mlpTerm) {
       for (Atom atom : atoms) {
-        atom.setNeuralNetwork(true);
+        atom.setMLP(true);
       }
     }
+
     bondTerm = forceField.getBoolean("BONDTERM", true);
     angleTerm = forceField.getBoolean("ANGLETERM", true);
     stretchBendTerm = forceField.getBoolean("STRBNDTERM", true);
@@ -746,9 +757,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       generalizedKirkwoodTerm = false;
     }
 
-    lambdaTerm = forceField.getBoolean("LAMBDATERM", false);
     comTerm = forceField.getBoolean("COMRESTRAINTERM", false);
-    lambdaTorsions = forceField.getBoolean("TORSION_LAMBDATERM", false);
     printOnFailure = forceField.getBoolean("PRINT_ON_FAILURE", false);
 
     String mode = forceField.getString("RESTRAIN_MODE", "ENERGY");
@@ -766,12 +775,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     }
 
     // For RESPA
-    nnTermOrig = nnTerm;
+    mlpTermOrig = mlpTerm;
     restrainGroupTermOrig = restrainGroupTerm;
-    vanderWaalsTermOrig = vanderWaalsTerm;
-    multipoleTermOrig = multipoleTerm;
-    polarizationTermOrig = polarizationTerm;
-    generalizedKirkwoodTermOrig = generalizedKirkwoodTerm;
     ncsTermOrig = ncsTerm;
     comTermOrig = comTerm;
 
@@ -853,6 +858,19 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     }
     Crystal unitCell = new Crystal(a, b, c, alpha, beta, gamma, spacegroup);
     unitCell.setAperiodic(aperiodic);
+    mlpInteractionPolicy = MLPForce.resolveInteractionPolicy(forceField, mlpModel, unitCell,
+        anyLambdaTerm);
+    boolean replaceAllClassicalInteractions =
+        mlpInteractionPolicy.replacesAllClassicalInteractions();
+    // RESPA must not restore classical terms replaced by the full-system MLP.
+    vanderWaalsTermOrig = vanderWaalsTerm && !replaceAllClassicalInteractions;
+    multipoleTermOrig = multipoleTerm && !replaceAllClassicalInteractions;
+    polarizationTermOrig = polarizationTerm && !replaceAllClassicalInteractions;
+    generalizedKirkwoodTermOrig = generalizedKirkwoodTerm && !replaceAllClassicalInteractions;
+
+    if (!mlpTerm || !unitCell.aperiodic()) {
+      logger.info(format(" Constructing Force Field %s", name));
+    }
 
     // First set cutoffs assuming PBC.
     vdwCutoff = DEFAULT_VDW_CUTOFF;
@@ -927,7 +945,10 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       rigidScale = 1.0;
     }
 
-    logger.info("\n Bonded Terms");
+    if (!mlpTerm) {
+      logger.info("\n Bonded Terms");
+    }
+
     if (rigidHydrogens && rigidScale > 1.0) {
       logger.info(format("  Rigid hydrogens:                   %10.2f", rigidScale));
     }
@@ -938,8 +959,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect bonds.
     if (bondTerm) {
       List<Bond> bondList = molecularAssembly.getBondList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(bondList);
+      if (mlpTerm) {
+        removeMLPTerms(bondList);
       }
       if (!bondList.isEmpty()) {
         int forceGroup = forceField.getInteger("BOND_FORCE_GROUP", 0);
@@ -955,8 +976,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect angles.
     if (angleTerm) {
       List<Angle> angleList = molecularAssembly.getAngleList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(angleList);
+      if (mlpTerm) {
+        removeMLPTerms(angleList);
       }
       if (!angleList.isEmpty()) {
         int forceGroup = forceField.getInteger("ANGLE_FORCE_GROUP", 0);
@@ -972,8 +993,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect stretch-bends.
     if (stretchBendTerm) {
       List<StretchBend> stretchBendList = molecularAssembly.getStretchBendList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(stretchBendList);
+      if (mlpTerm) {
+        removeMLPTerms(stretchBendList);
       }
       if (!stretchBendList.isEmpty()) {
         int forceGroup = forceField.getInteger("STRETCH_BEND_FORCE_GROUP", 0);
@@ -989,8 +1010,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect Urey-Bradleys.
     if (ureyBradleyTerm) {
       List<UreyBradley> ureyBradleyList = molecularAssembly.getUreyBradleyList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(ureyBradleyList);
+      if (mlpTerm) {
+        removeMLPTerms(ureyBradleyList);
       }
       if (!ureyBradleyList.isEmpty()) {
         int forceGroup = forceField.getInteger("UREY_BRADLEY_FORCE_GROUP", 0);
@@ -1038,8 +1059,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect out-of-plane bends.
     if (outOfPlaneBendTerm) {
       List<OutOfPlaneBend> outOfPlaneBendList = molecularAssembly.getOutOfPlaneBendList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(outOfPlaneBendList);
+      if (mlpTerm) {
+        removeMLPTerms(outOfPlaneBendList);
       }
       if (!outOfPlaneBendList.isEmpty()) {
         int forceGroup = forceField.getInteger("OUT_OF_PLANE_BEND_FORCE_GROUP", 0);
@@ -1055,8 +1076,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect torsions.
     if (torsionTerm) {
       List<Torsion> torsionList = molecularAssembly.getTorsionList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(torsionList);
+      if (mlpTerm) {
+        removeMLPTerms(torsionList);
       }
       if (!torsionList.isEmpty()) {
         int forceGroup = forceField.getInteger("TORSION_FORCE_GROUP", 0);
@@ -1071,8 +1092,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect stretch-torsions.
     if (stretchTorsionTerm) {
       List<StretchTorsion> stretchTorsionList = molecularAssembly.getStretchTorsionList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(stretchTorsionList);
+      if (mlpTerm) {
+        removeMLPTerms(stretchTorsionList);
       }
       if (!stretchTorsionList.isEmpty()) {
         int forceGroup = forceField.getInteger("STRETCH_TORSION_FORCE_GROUP", 0);
@@ -1088,8 +1109,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect angle-torsions.
     if (angleTorsionTerm) {
       List<AngleTorsion> angleTorsionList = molecularAssembly.getAngleTorsionList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(angleTorsionList);
+      if (mlpTerm) {
+        removeMLPTerms(angleTorsionList);
       }
       if (!angleTorsionList.isEmpty()) {
         int forceGroup = forceField.getInteger("ANGLE_TORSION_FORCE_GROUP", 0);
@@ -1105,8 +1126,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect improper torsions.
     if (improperTorsionTerm) {
       List<ImproperTorsion> improperTorsionList = molecularAssembly.getImproperTorsionList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(improperTorsionList);
+      if (mlpTerm) {
+        removeMLPTerms(improperTorsionList);
       }
       if (!improperTorsionList.isEmpty()) {
         int forceGroup = forceField.getInteger("IMPROPER_TORSION_FORCE_GROUP", 0);
@@ -1122,8 +1143,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect pi-orbital torsions.
     if (piOrbitalTorsionTerm) {
       List<PiOrbitalTorsion> piOrbitalTorsionList = molecularAssembly.getPiOrbitalTorsionList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(piOrbitalTorsionList);
+      if (mlpTerm) {
+        removeMLPTerms(piOrbitalTorsionList);
       }
       if (!piOrbitalTorsionList.isEmpty()) {
         int forceGroup = forceField.getInteger("PI_ORBITAL_TORSION_FORCE_GROUP", 0);
@@ -1139,8 +1160,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     // Collect torsion-torsions.
     if (torsionTorsionTerm) {
       List<TorsionTorsion> torsionTorsionList = molecularAssembly.getTorsionTorsionList();
-      if (nnTerm) {
-        removeNeuralNetworkTerms(torsionTorsionList);
+      if (mlpTerm) {
+        removeMLPTerms(torsionTorsionList);
       }
       if (!torsionTorsionList.isEmpty()) {
         int forceGroup = forceField.getInteger("TORSION_TORSION_FORCE_GROUP", 0);
@@ -1205,41 +1226,54 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
 
     int[] molecule = molecularAssembly.getMoleculeNumbers();
     if (vanderWaalsTerm) {
-      logger.info("\n Non-Bonded Terms");
-      boolean[] nn = null;
-      if (nnTerm) {
-        nn = molecularAssembly.getNeuralNetworkIdentity();
+      if (replaceAllClassicalInteractions) {
+        // Full-system MLPs replace classical van der Waals; isolated MLPs retain the periodic remainder.
+        vanderWaalsTerm = false;
+        vanderWaals = null;
       } else {
-        nn = new boolean[nAtoms];
-        Arrays.fill(nn, false);
-      }
-
-      if (!tornadoVM) {
-        vanderWaals = new VanDerWaals(atoms, molecule, nn, crystal, forceField, parallelTeam,
-            vdwCutoff, nlistCutoff);
-      } else {
-        vanderWaals = new VanDerWaalsTornado(atoms, crystal, forceField, vdwCutoff);
+        logger.info("\n Non-Bonded Terms");
+        boolean[] isMLP;
+        if (mlpTerm && mlpInteractionPolicy.isAsu()) {
+          isMLP = molecularAssembly.getMLPIdentity();
+        } else {
+          isMLP = new boolean[nAtoms];
+          Arrays.fill(isMLP, false);
+        }
+        if (!tornadoVM) {
+          vanderWaals = new VanDerWaals(atoms, molecule, isMLP, crystal, forceField, parallelTeam,
+              vdwCutoff, nlistCutoff);
+        } else {
+          vanderWaals = new VanDerWaalsTornado(atoms, crystal, forceField, vdwCutoff);
+        }
       }
     } else {
       vanderWaals = null;
     }
 
-    if (nnTerm) {
-      aniEnergy = new ANIEnergy(molecularAssembly);
-    } else {
-      aniEnergy = null;
+    Crystal mlpCrystal = mlpInteractionPolicy.getMlpCrystal(crystal);
+    mlpForce = MLPForce.create(mlpModel, atoms, mlpCrystal, forceField);
+    if (mlpForce != null) {
+      mlpForce.logSummary(mlpInteractionPolicy.mode());
     }
 
     if (multipoleTerm) {
-      if (name.contains("OPLS") || name.contains("AMBER") || name.contains("CHARMM")) {
-        elecForm = ELEC_FORM.FIXED_CHARGE;
+      // Full-system MLPs include their own electrostatics.
+      if (replaceAllClassicalInteractions) {
+        elecForm = null;
+        multipoleTerm = false;
+        particleMeshEwald = null;
       } else {
-        elecForm = ELEC_FORM.PAM;
+        logger.info("\n Electrostatics");
+        if (name.contains("OPLS") || name.contains("AMBER") || name.contains("CHARMM")) {
+          elecForm = ELEC_FORM.FIXED_CHARGE;
+        } else {
+          elecForm = ELEC_FORM.PAM;
+        }
+        particleMeshEwald = new ParticleMeshEwald(atoms, molecule, forceField, crystal,
+            vanderWaals.getNeighborList(), elecForm, ewaldCutoff, gkCutoff, parallelTeam);
+        double charge = molecularAssembly.getCharge(checkAllNodeCharges);
+        logger.info(format("\n  Overall system charge:             %10.3f", charge));
       }
-      particleMeshEwald = new ParticleMeshEwald(atoms, molecule, forceField, crystal,
-          vanderWaals.getNeighborList(), elecForm, ewaldCutoff, gkCutoff, parallelTeam);
-      double charge = molecularAssembly.getCharge(checkAllNodeCharges);
-      logger.info(format("\n  Overall system charge:             %10.3f", charge));
     } else {
       elecForm = null;
       particleMeshEwald = null;
@@ -1615,6 +1649,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       return true;
     } else {
       try {
+        if (mlpForce != null) {
+          mlpForce.close();
+        }
         if (parallelTeam != null) {
           parallelTeam.shutdown();
         }
@@ -1654,7 +1691,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
   public double energy(boolean gradient, boolean print) {
     try {
       totalTime = System.nanoTime();
-      nnTime = 0;
+      mlpTime = 0;
       restrainGroupTime = 0;
       vanDerWaalsTime = 0;
       electrostaticTime = 0;
@@ -1662,7 +1699,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
 
       // Zero out the potential energy of each bonded term.
       double forceFieldBondedEnergy = 0.0;
-      nnEnergy = 0.0;
+      mlpEnergy = 0.0;
 
       // Zero out potential energy of restraint terms
       double restrainEnergy = 0.0;
@@ -1751,11 +1788,11 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
         }
 
 
-        // Compute the neural network term.
-        if (nnTerm) {
-          nnTime = -System.nanoTime();
-          nnEnergy = aniEnergy.energy(gradient, print);
-          nnTime += System.nanoTime();
+        // Compute the MLP term.
+        if (mlpTerm && mlpForce != null) {
+          mlpTime = -System.nanoTime();
+          mlpEnergy = mlpForce.energy(gradient, print);
+          mlpTime += System.nanoTime();
         }
 
         // Compute non-bonded terms.
@@ -1781,7 +1818,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       totalTime = System.nanoTime() - totalTime;
 
       double totalBondedEnergy = forceFieldBondedEnergy + restrainEnergy
-          + nnEnergy + ncsEnergy + comRestraintEnergy + restrainGroupEnergy;
+          + mlpEnergy + ncsEnergy + comRestraintEnergy + restrainGroupEnergy;
 
       totalNonBondedEnergy = vanDerWaalsEnergy + totalMultipoleEnergy;
       totalEnergy = totalBondedEnergy + totalNonBondedEnergy + solvationEnergy;
@@ -2057,7 +2094,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     }
     switch (state) {
       case FAST:
-        nnTerm = nnTermOrig;
+        mlpTerm = mlpTermOrig;
         restrainGroupTerm = restrainGroupTermOrig;
         ncsTerm = ncsTermOrig;
         comTerm = comTermOrig;
@@ -2073,13 +2110,13 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
         polarizationTerm = polarizationTermOrig;
         generalizedKirkwoodTerm = generalizedKirkwoodTermOrig;
         esvTerm = esvTermOrig;
-        nnTerm = false;
+        mlpTerm = false;
         restrainGroupTerm = false;
         ncsTerm = false;
         comTerm = false;
         break;
       default:
-        nnTerm = nnTermOrig;
+        mlpTerm = mlpTermOrig;
         restrainGroupTerm = restrainGroupTermOrig;
         ncsTerm = ncsTermOrig;
         comTermOrig = comTerm;
@@ -2149,6 +2186,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
         this.lambda = lambda;
         if (vanderWaalsTerm) {
           vanderWaals.setLambda(lambda);
+        }
+        if (mlpForce != null) {
+          mlpForce.setLambda(lambda);
         }
         if (multipoleTerm) {
           particleMeshEwald.setLambda(lambda);
@@ -2242,9 +2282,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     sb.append("REMARK   3  CALCULATED POTENTIAL ENERGY\n");
     sb.append(forceFieldBondedEnergyRegion.toPDBString());
     sb.append(restrainEnergyRegion.toPDBString());
-    if (nnTerm) {
+    if (mlpTerm) {
       sb.append(
-          format("REMARK   3   %s %g (%d)\n", "NEUTRAL NETWORK            : ", nnEnergy, nAtoms));
+          format("REMARK   3   %s %g (%d)\n", "NEUTRAL NETWORK            : ", mlpEnergy, nAtoms));
     }
     if (ncsTerm) {
       sb.append(
@@ -2415,6 +2455,33 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
   }
 
   /**
+   * Getter for the field <code>mlpEnergy</code>.
+   *
+   * @return a double.
+   */
+  public double getMlpEnergy() {
+    return mlpEnergy;
+  }
+
+  /**
+   * Getter for the field <code>mlpForce</code>.
+   *
+   * @return a {@link MLPForce} object.
+   */
+  public MLPForce getMlpForce() {
+    return mlpForce;
+  }
+
+  /**
+   * Return the configured MLP interaction mode.
+   *
+   * @return The MLP interaction mode.
+   */
+  public MLPInteractionMode getMlpInteractionMode() {
+    return mlpInteractionPolicy.mode();
+  }
+
+  /**
    * getVanDerWaalsInteractions.
    *
    * @return a int.
@@ -2519,6 +2586,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
           d2EdLambda2 += torsionTorsionPotentialEnergy.getd2EdL2();
         }
       }
+      if (lambdaTerm && mlpTerm && mlpForce != null) {
+        d2EdLambda2 += mlpForce.getd2EdL2();
+      }
     }
     return d2EdLambda2;
   }
@@ -2564,6 +2634,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
         if (torsionTorsionPotentialEnergy != null) {
           dEdLambda += torsionTorsionPotentialEnergy.getdEdL();
         }
+      }
+      if (lambdaTerm && mlpTerm && mlpForce != null) {
+        dEdLambda += mlpForce.getdEdL();
       }
     }
     return dEdLambda;
@@ -2611,6 +2684,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
             gradients[index++] += grad[2];
           }
         }
+      }
+      if (lambdaTerm && mlpTerm && mlpForce != null) {
+        mlpForce.getdEdXdL(gradients);
       }
     }
   }
@@ -2664,6 +2740,14 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
    * @param checkReplicatesCell Check if a replicates cell must be created.
    */
   public void setCrystal(Crystal crystal, boolean checkReplicatesCell) {
+    Crystal mlpCrystal = mlpInteractionPolicy.getMlpCrystal(crystal);
+    if (mlpForce instanceof AIMNet2Force aimnet2Force) {
+      aimnet2Force.setCrystal(mlpCrystal);
+    } else if (mlpForce instanceof MACEForce maceForce) {
+      maceForce.setCrystal(mlpCrystal);
+    } else if (mlpForce instanceof UMAForce umaForce) {
+      umaForce.setCrystal(mlpCrystal);
+    }
     if (checkReplicatesCell) {
       this.crystal = ReplicatesCrystal.replicatesCrystalFactory(crystal.getUnitCell(), cutOff2);
     } else {
@@ -2809,9 +2893,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
           format("  %s %20.8f  %s\n", "ExtendedSystemBias", esvBias, esvSystem.getLambdaList()));
       sb.append(esvSystem.getBiasDecomposition());
     }
-    if (nnTerm) {
-      sb.append(format("  %s %20.8f %12d %12.3f\n", "Neural Network    ", nnEnergy, nAtoms,
-          nnTime * toSeconds));
+    if (mlpTerm) {
+      String modelLabel = "MLP               ";
+      sb.append(format("  %s %20.8f %12d %12.3f\n", modelLabel, mlpEnergy, nAtoms, mlpTime * toSeconds));
     }
     sb.append(format("  %s %20.8f  %s %12.3f (sec)",
         "Total Potential   ", totalEnergy, "(Kcal/mole)", totalTime * toSeconds));

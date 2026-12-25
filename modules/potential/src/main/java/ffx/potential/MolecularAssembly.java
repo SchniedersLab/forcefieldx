@@ -1296,18 +1296,18 @@ public class MolecularAssembly extends MSGroup {
   }
 
   /**
-   * Construct a boolean orray of flags to indicate atoms treated by a neural network.
+   * Construct a boolean array of flags to indicate atoms treated by an MLP.
    *
-   * @return The boolean orray of flags to indicate atoms treated by a neural network.
+   * @return The boolean array of flags to indicate atoms treated by an MLP.
    */
-  public boolean[] getNeuralNetworkIdentity() {
+  public boolean[] getMLPIdentity() {
     Atom[] atomArray = getAtomArray();
     int nAtoms = atomArray.length;
-    boolean[] neuralNetwork = new boolean[nAtoms];
+    boolean[] isMLP = new boolean[nAtoms];
     for (int i = 0; i < nAtoms; i++) {
-      neuralNetwork[i] = atomArray[i].isNeuralNetwork();
+      isMLP[i] = atomArray[i].isMLP();
     }
-    return neuralNetwork;
+    return isMLP;
   }
 
   /**
@@ -1363,6 +1363,19 @@ public class MolecularAssembly extends MSGroup {
     }
 
     return moleculeNumber;
+  }
+
+  /**
+   * The number of molecules in the assembly: each polymer chain, small molecule, water and ion counts
+   * as one. This is the same numbering used by {@link #getMoleculeNumbers()}, but it has no side effects.
+   * It is useful for normalizing a crystal's energy to a per-molecule value.
+   *
+   * @return The number of molecules.
+   */
+  public int getNumberOfMolecules() {
+    Polymer[] polymers = getChains();
+    int count = polymers == null ? 0 : polymers.length;
+    return count + molecules.getChildCount() + water.getChildCount() + ions.getChildCount();
   }
 
   /**
