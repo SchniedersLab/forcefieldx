@@ -41,6 +41,7 @@ import ffx.algorithms.cli.AlgorithmsCommand;
 import ffx.algorithms.cli.MinimizeOptions;
 import ffx.algorithms.optimize.CrystalMinimize;
 import ffx.algorithms.optimize.Minimize;
+import ffx.crystal.Crystal;
 import ffx.numerics.Potential;
 import ffx.potential.ForceFieldEnergy;
 import ffx.potential.MolecularAssembly.FractionalMode;
@@ -59,7 +60,9 @@ import picocli.CommandLine.Parameters;
 
 import java.io.File;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static java.lang.String.format;
 import static org.apache.commons.math3.util.FastMath.abs;
@@ -131,6 +134,13 @@ public class MinimizeCrystals extends AlgorithmsCommand {
 
   private XtalEnergy xtalEnergy;
   private CrystalMinimize crystalMinimize;
+
+  // The outcome of the last minimization, reported by getResults().
+  private double resultEnergy;
+  private double resultRMSGradient;
+  private int resultIterations;
+  private int resultStatus;
+  private double initialVolume;
 
   /**
    * CrystalMin Constructor.
@@ -263,8 +273,11 @@ public class MinimizeCrystals extends AlgorithmsCommand {
 
   private void runMinimize() {
     logger.info("\n Crystal Minimizing " + activeAssembly.getName());
+    initialVolume = activeAssembly.getCrystal().getUnitCell().volume;
+    resultIterations = 0;
     crystalMinimize = new CrystalMinimize(activeAssembly, xtalEnergy, algorithmListener);
     crystalMinimize.minimize(minimizeOptions.getNBFGS(), minimizeOptions.getEps(), minimizeOptions.getIterations());
+    recordLatticeResult(crystalMinimize);
     logger.info("\n Crystal Minimization Complete.");
     double energy = crystalMinimize.getEnergy();
 
@@ -276,6 +289,7 @@ public class MinimizeCrystals extends AlgorithmsCommand {
       while (true) {
         // Complete a round of coordinate optimization.
         minimize.minimize(minimizeOptions.getNBFGS(), minimizeOptions.getEps(), minimizeOptions.getIterations());
+        recordCoordinateResult(minimize);
         double newEnergy = minimize.getEnergy();
         int status = minimize.getStatus();
         if (status != 0) {
@@ -288,6 +302,7 @@ public class MinimizeCrystals extends AlgorithmsCommand {
 
         // Complete a round of lattice optimization.
         crystalMinimize.minimize(minimizeOptions.getNBFGS(), minimizeOptions.getEps(), minimizeOptions.getIterations());
+        recordLatticeResult(crystalMinimize);
         newEnergy = crystalMinimize.getEnergy();
         status = crystalMinimize.getStatus();
         if (status != 0) {
@@ -314,6 +329,77 @@ public class MinimizeCrystals extends AlgorithmsCommand {
       }
     }
     updateTitle(energy);
+  }
+
+  /**
+   * Record the outcome of a coordinate minimization (the optional cycling mode).
+   *
+   * @param minimize The coordinate minimizer that just ran.
+   */
+  private void recordCoordinateResult(Minimize minimize) {
+    resultEnergy = minimize.getEnergy();
+    resultStatus = minimize.getStatus();
+    resultIterations += minimize.getIterations();
+  }
+
+  /**
+   * Record the outcome of a lattice (and coordinate) minimization.
+   *
+   * @param minimize The crystal minimizer that just ran.
+   */
+  private void recordLatticeResult(CrystalMinimize minimize) {
+    resultEnergy = minimize.getEnergy();
+    resultRMSGradient = minimize.getRMSGradient();
+    resultStatus = minimize.getStatus();
+    resultIterations += minimize.getIterations();
+  }
+
+  /**
+   * The results of the last run, for collection by commands such as ForEachFile.
+   * <ul>
+   *   <li>{@code "Energy (kcal/mol)"}: the final energy, the same name {@code Energy} and {@code Minimize} use.</li>
+   *   <li>{@code "RMS Gradient (scaled)"}: the RMS gradient of the last crystal minimization over the scaled
+   *       coordinate and lattice variables that the convergence criterion applies to.</li>
+   *   <li>{@code "Iterations"}: iterations over all coordinate and lattice minimizations of the last
+   *       structure, and {@code "Converged"}: whether the last minimization reached the convergence
+   *       criterion rather than the iteration limit.</li>
+   *   <li>{@code "Molecules"}: the number of molecules in the system (the asymmetric unit, or the whole
+   *       cell for P1).</li>
+   *   <li>The final unit cell: {@code "a (A)"}, {@code "b (A)"}, {@code "c (A)"}, {@code "alpha (deg)"},
+   *       {@code "beta (deg)"}, {@code "gamma (deg)"} and {@code "Volume (A^3)"}.</li>
+   *   <li>{@code "Volume Change (%)"} relative to the input unit cell, {@code "Volume/Molecule (A^3)"}
+   *       and {@code "Density (g/cm^3)"}, which compare structures with different Z or space groups.</li>
+   * </ul>
+   * For multi-snapshot input these are for the last snapshot minimized.
+   *
+   * @return The results, or an empty map if minimization was not run.
+   */
+  @Override
+  public Map<String, Object> getResults() {
+    if (crystalMinimize == null || activeAssembly == null) {
+      return Collections.emptyMap();
+    }
+    Crystal unitCell = activeAssembly.getCrystal().getUnitCell();
+    int molecules = activeAssembly.getNumberOfMolecules();
+    Map<String, Object> results = new LinkedHashMap<>();
+    results.put("Energy (kcal/mol)", resultEnergy);
+    results.put("RMS Gradient (scaled)", resultRMSGradient);
+    results.put("Iterations", resultIterations);
+    results.put("Converged", resultStatus == 0);
+    results.put("Molecules", molecules);
+    results.put("a (A)", unitCell.a);
+    results.put("b (A)", unitCell.b);
+    results.put("c (A)", unitCell.c);
+    results.put("alpha (deg)", unitCell.alpha);
+    results.put("beta (deg)", unitCell.beta);
+    results.put("gamma (deg)", unitCell.gamma);
+    results.put("Volume (A^3)", unitCell.volume);
+    results.put("Volume Change (%)", 100.0 * (unitCell.volume - initialVolume) / initialVolume);
+    if (molecules > 0) {
+      results.put("Volume/Molecule (A^3)", unitCell.volume / (molecules * unitCell.getNumSymOps()));
+    }
+    results.put("Density (g/cm^3)", unitCell.getDensity(activeAssembly.getMass()));
+    return results;
   }
 
   /**

@@ -38,9 +38,18 @@
 package ffx.algorithms.commands;
 
 import ffx.algorithms.misc.AlgorithmsTest;
+import ffx.crystal.Crystal;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static java.lang.Math.cos;
+import static java.lang.Math.sqrt;
+import static java.lang.Math.toRadians;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Tests CrystalMin and CrystalMin.groovy scripts for -e -I -f and -c flags.
@@ -143,5 +152,74 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
     double actualPotentialEnergy =
         xtalMin.getPotentials().get(xtalMin.getPotentials().size() - 1).getTotalEnergy();
     assertEquals(expectedPotentialEnergy, actualPotentialEnergy, 1E-6);
+  }
+
+  private static final List<String> RESULT_NAMES = List.of("Energy (kcal/mol)", "RMS Gradient (scaled)",
+      "Iterations", "Converged", "Molecules", "a (A)", "b (A)", "c (A)", "alpha (deg)", "beta (deg)",
+      "gamma (deg)", "Volume (A^3)", "Volume Change (%)", "Volume/Molecule (A^3)", "Density (g/cm^3)");
+
+  /**
+   * Tests the results reported for collection by ForEachFile.
+   */
+  @Test
+  public void testCrystalMinResults() {
+    assertTrue(new MinimizeCrystals(binding).getResults().isEmpty());
+
+    String[] args = {"-e", "0.25", "-f", "molecule", getResourcePath("acetamide.xtal.xyz")};
+    binding.setVariable("args", args);
+    binding.setVariable("baseDir", registerTemporaryDirectory().toFile());
+    MinimizeCrystals xtalMin = new MinimizeCrystals(binding).run();
+    algorithmsScript = xtalMin;
+
+    Map<String, Object> results = xtalMin.getResults();
+    assertEquals(RESULT_NAMES, new ArrayList<>(results.keySet()));
+
+    // The energy is that of the minimized structure.
+    double potentialEnergy =
+        xtalMin.getPotentials().get(xtalMin.getPotentials().size() - 1).getTotalEnergy();
+    assertEquals(potentialEnergy, (Double) results.get("Energy (kcal/mol)"), 1E-6);
+    assertTrue((Integer) results.get("Iterations") > 0);
+    assertEquals(Boolean.TRUE, results.get("Converged"));
+    // One acetamide molecule in the asymmetric unit.
+    assertEquals(1, results.get("Molecules"));
+
+    // The unit cell is the minimized cell of the assembly.
+    Crystal unitCell = xtalMin.activeAssembly.getCrystal().getUnitCell();
+    assertEquals(unitCell.a, (Double) results.get("a (A)"), 0.0);
+    assertEquals(unitCell.b, (Double) results.get("b (A)"), 0.0);
+    assertEquals(unitCell.c, (Double) results.get("c (A)"), 0.0);
+    double ca = cos(toRadians((Double) results.get("alpha (deg)")));
+    double cb = cos(toRadians((Double) results.get("beta (deg)")));
+    double cg = cos(toRadians((Double) results.get("gamma (deg)")));
+    double volume = (Double) results.get("a (A)") * (Double) results.get("b (A)") * (Double) results.get("c (A)")
+        * sqrt(1.0 - ca * ca - cb * cb - cg * cg + 2.0 * ca * cb * cg);
+    assertEquals(volume, (Double) results.get("Volume (A^3)"), 1.0e-6);
+
+    // The cell holds one molecule per symmetry operator (Z = 18 for H3c).
+    assertEquals(18, unitCell.getNumSymOps());
+    assertEquals(volume / 18.0, (Double) results.get("Volume/Molecule (A^3)"), 1.0e-6);
+    double initialVolume = 11.526 * 11.526 * 13.589 * sqrt(3.0) / 2.0;
+    assertEquals(100.0 * (volume - initialVolume) / initialVolume, (Double) results.get("Volume Change (%)"), 1.0e-6);
+    double density = (Double) results.get("Density (g/cm^3)");
+    assertTrue("Unexpected acetamide density: " + density, density > 0.9 && density < 1.6);
+  }
+
+  /**
+   * Tests the results when coordinate and lattice minimization are cycled.
+   */
+  @Test
+  public void testCrystalMinResultsCoords() {
+    String[] args = {"-c", "-e", "0.25", "-f", "molecule", getResourcePath("acetamide.xtal.xyz")};
+    binding.setVariable("args", args);
+    binding.setVariable("baseDir", registerTemporaryDirectory().toFile());
+    MinimizeCrystals xtalMin = new MinimizeCrystals(binding).run();
+    algorithmsScript = xtalMin;
+
+    Map<String, Object> results = xtalMin.getResults();
+    assertEquals(RESULT_NAMES, new ArrayList<>(results.keySet()));
+    double potentialEnergy =
+        xtalMin.getPotentials().get(xtalMin.getPotentials().size() - 1).getTotalEnergy();
+    assertEquals(potentialEnergy, (Double) results.get("Energy (kcal/mol)"), 1E-6);
+    assertTrue((Integer) results.get("Iterations") > 0);
   }
 }
