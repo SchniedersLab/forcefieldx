@@ -39,6 +39,8 @@ package ffx.numerics.math;
 
 import static java.lang.System.arraycopy;
 
+import java.util.Arrays;
+
 /**
  * Convenience class for working with 3D double vectors.
  *
@@ -89,7 +91,7 @@ public class Double3 {
   }
 
   /**
-   * Compute <code>this * b + c</code> and return the result in a new Double3.
+   * Compute <code>this * b + c</code> and return the result in this Double3.
    *
    * @param b Scalar.
    * @param c Double3.
@@ -162,6 +164,43 @@ public class Double3 {
    */
   public Double3 copy() {
     return new Double3(a);
+  }
+
+  /**
+   * Compares this Double3 with another object for equality.
+   *
+   * <p>Two Double3 objects are equal if all three of their elements are equal, with the elements
+   * compared as doubles are by {@link Arrays#equals(double[], double[])}: NaN is equal to itself, and
+   * 0.0 is not equal to -0.0. This is consistent with {@link #hashCode()}.
+   *
+   * <p>A Double3 is mutable, so one that is used as a key in a hash-based collection must not be
+   * modified while it is in the collection.
+   *
+   * @param o The object to compare with.
+   * @return Returns true if o is a Double3 with the same elements as this Double3.
+   */
+  @Override
+  public boolean equals(Object o) {
+    if (this == o) {
+      return true;
+    }
+    if (!(o instanceof Double3 other)) {
+      return false;
+    }
+    return Arrays.equals(a, other.a);
+  }
+
+  /**
+   * Returns a hash code for this Double3 that is computed from its three elements, so that equal
+   * Double3 objects have equal hash codes.
+   *
+   * <p>The hash code changes if the Double3 is modified.
+   *
+   * @return Returns the hash code.
+   */
+  @Override
+  public int hashCode() {
+    return Arrays.hashCode(a);
   }
 
   /**
@@ -283,7 +322,7 @@ public class Double3 {
   /**
    * Squares values in Double3.
    *
-   * @return Returns a reference to this Double3 squared.
+   * @return Returns the squared values in a new Double3.
    */
   public Double3 square() {
     Double3 ret = new Double3();
@@ -302,9 +341,9 @@ public class Double3 {
   }
 
   /**
-   * Square roots values in Double3.
+   * Square roots values in Double3. Negative values give NaN.
    *
-   * @return Returns a reference to this Double3 square rooted.
+   * @return Returns the square roots in a new Double3.
    */
   public Double3 sqrt() {
     Double3 ret = new Double3();

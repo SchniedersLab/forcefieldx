@@ -40,8 +40,8 @@ package ffx.numerics.math;
 import javax.annotation.Nullable;
 
 import static java.lang.String.format;
-import static org.apache.commons.math3.util.FastMath.abs;
 import static org.apache.commons.math3.util.FastMath.acos;
+import static org.apache.commons.math3.util.FastMath.atan2;
 import static org.apache.commons.math3.util.FastMath.max;
 import static org.apache.commons.math3.util.FastMath.min;
 import static org.apache.commons.math3.util.FastMath.sqrt;
@@ -106,7 +106,8 @@ public class FloatMath {
   }
 
   /**
-   * Finds the cross-product between two vectors.
+   * Finds the cross-product between two vectors. The vector a or b can be used for ret, which
+   * overwrites it with the cross-product.
    *
    * @param a   First vector.
    * @param b   Second vector.
@@ -114,9 +115,12 @@ public class FloatMath {
    * @return Returns the cross-product ret.
    */
   public static float[] X(float[] a, float[] b, float[] ret) {
-    ret[0] = a[1] * b[2] - a[2] * b[1];
-    ret[1] = a[2] * b[0] - a[0] * b[2];
-    ret[2] = a[0] * b[1] - a[1] * b[0];
+    var r0 = a[1] * b[2] - a[2] * b[1];
+    var r1 = a[2] * b[0] - a[0] * b[2];
+    var r2 = a[0] * b[1] - a[1] * b[0];
+    ret[0] = r0;
+    ret[1] = r1;
+    ret[2] = r2;
     return ret;
   }
 
@@ -147,32 +151,35 @@ public class FloatMath {
   }
 
   /**
-   * angle
+   * Finds the angle between two vectors.
+   *
+   * <p>The angle is the arctangent of the length of the cross product (proportional to the sine)
+   * and the dot product (proportional to the cosine). Unlike the arccosine of the dot product of
+   * the normalized vectors, this is accurate for all angles, including those close to 0 and pi.
+   * The result is NaN if either vector has zero length, or is so short that its products cannot be
+   * represented.
    *
    * @param i an array of float.
    * @param j an array of float.
-   * @return Returns the angle.
+   * @return Returns the angle in the range [ 0, pi ].
    */
   public static float angle(float[] i, float[] j) {
-    var x = dot(normalize(i), normalize(j));
-    if (abs(x) > 1) {
-      logger.warning(format(" Angle: abs(dot) > 1 %10.6f", x));
-      if (x > 0) {
-        x = 1;
-      } else {
-        x = -1;
-      }
+    var sine = length(X(i, j));
+    var cosine = dot(i, j);
+    if (sine == 0.0f && cosine == 0.0f) {
+      // There is no direction for a vector of zero length.
+      return Float.NaN;
     }
-    return (float) acos(x);
+    return (float) atan2(sine, cosine);
   }
 
   /**
-   * Finds the angle formed by three atoms
+   * Finds the angle formed by three atoms.
    *
    * @param i Atom position vector.
    * @param j Atom position vector (central atom).
    * @param k Atom position vector.
-   * @return Returns the angle in the range [ -pi, pi ].
+   * @return Returns the angle in the range [ 0, pi ].
    */
   public static float bondAngle(float[] i, float[] j, float[] k) {
     return angle(sub(i, j), sub(k, j));
@@ -287,7 +294,7 @@ public class FloatMath {
   }
 
   /**
-   * Normalizes a vector.
+   * Normalizes a vector. The elements of the result are NaN if the vector has zero length.
    *
    * @param n A vector to be normalized.
    * @return Returns the normalized vector.
@@ -297,7 +304,8 @@ public class FloatMath {
   }
 
   /**
-   * Normalizes a vector.
+   * Normalizes a vector. The elements of the result are NaN if the vector has zero length. The
+   * vector n can be used for ret, which overwrites it with the normalized vector.
    *
    * @param n   A vector to be normalized.
    * @param ret The normalized vector.
@@ -427,8 +435,8 @@ public class FloatMath {
    * vectorToString.
    *
    * @param v     an array of float values.
-   * @param label a {@link String} object.
-   * @return Returns a String description of the vector.
+   * @param label a {@link String} object (v is used if the label is null).
+   * @return Returns a String description of the vector, or null if v is null.
    */
   public static String toString(@Nullable float[] v, @Nullable String label) {
     if (v == null) {

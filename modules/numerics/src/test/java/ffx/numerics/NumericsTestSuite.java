@@ -42,6 +42,10 @@ import ffx.numerics.fft.FFTTestSuite;
 import ffx.numerics.func1d.QuasiLinearSwitchTest;
 import ffx.numerics.integrate.Integrate1DTest;
 import ffx.numerics.integrate.IntegrationTest;
+import ffx.numerics.math.Double3Test;
+import ffx.numerics.math.DoubleMathTest;
+import ffx.numerics.math.Float3Test;
+import ffx.numerics.math.FloatMathTest;
 import ffx.numerics.math.MatrixMathTest;
 import ffx.numerics.math.SquareRootTest;
 import ffx.numerics.multipole.MultipoleTestSuite;
@@ -55,7 +59,11 @@ import org.junit.runners.Suite.SuiteClasses;
 /** NumericsTestSuite collects all Unit tests from the ffx.numerics package. */
 @RunWith(Suite.class)
 @SuiteClasses({
+    Double3Test.class,
+    DoubleMathTest.class,
     ErfTest.class,
+    Float3Test.class,
+    FloatMathTest.class,
     FFTTestSuite.class,
     Integrate1DTest.class,
     IntegrationTest.class,

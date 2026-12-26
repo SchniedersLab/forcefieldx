@@ -39,6 +39,8 @@ package ffx.numerics.math;
 
 import static java.lang.System.arraycopy;
 
+import java.util.Arrays;
+
 /**
  * Convenience class for working with 3D float vectors.
  *
@@ -76,11 +78,11 @@ public class Float3 {
   }
 
   /**
-   * Compute a * b + c and return the result in a new Float3.
+   * Compute <code>this * b + c</code> and return the result in a new Float3.
    *
    * @param b Scalar.
    * @param c Float3.
-   * @return Returns the FMA of a * b + c in a new Float3.
+   * @return Returns the FMA of <code>this * b + c</code> in a new Float3.
    */
   public Float3 fma(float b, Float3 c) {
     Float3 ret = new Float3();
@@ -89,11 +91,11 @@ public class Float3 {
   }
 
   /**
-   * Compute a * b + c and return the result in a new Float3.
+   * Compute <code>this * b + c</code> and return the result in this Float3.
    *
    * @param b Scalar.
    * @param c Float3.
-   * @return Returns the FMA of a * b + c in a new Float3.
+   * @return Returns the FMA of <code>this * b + c</code> in this Float3.
    */
   public Float3 fmaI(float b, Float3 c) {
     FloatMath.fma(a, b, c.get(), a);
@@ -162,6 +164,43 @@ public class Float3 {
    */
   public Float3 copy() {
     return new Float3(a);
+  }
+
+  /**
+   * Compares this Float3 with another object for equality.
+   *
+   * <p>Two Float3 objects are equal if all three of their elements are equal, with the elements
+   * compared as floats are by {@link Arrays#equals(float[], float[])}: NaN is equal to itself, and
+   * 0.0 is not equal to -0.0. This is consistent with {@link #hashCode()}.
+   *
+   * <p>A Float3 is mutable, so one that is used as a key in a hash-based collection must not be
+   * modified while it is in the collection.
+   *
+   * @param o The object to compare with.
+   * @return Returns true if o is a Float3 with the same elements as this Float3.
+   */
+  @Override
+  public boolean equals(Object o) {
+    if (this == o) {
+      return true;
+    }
+    if (!(o instanceof Float3 other)) {
+      return false;
+    }
+    return Arrays.equals(a, other.a);
+  }
+
+  /**
+   * Returns a hash code for this Float3 that is computed from its three elements, so that equal
+   * Float3 objects have equal hash codes.
+   *
+   * <p>The hash code changes if the Float3 is modified.
+   *
+   * @return Returns the hash code.
+   */
+  @Override
+  public int hashCode() {
+    return Arrays.hashCode(a);
   }
 
   /**
@@ -283,7 +322,7 @@ public class Float3 {
   /**
    * Squares values in Float3.
    *
-   * @return Returns a reference to this Float3 squared.
+   * @return Returns the squared values in a new Float3.
    */
   public Float3 square() {
     Float3 ret = new Float3();
@@ -302,9 +341,9 @@ public class Float3 {
   }
 
   /**
-   * Square roots values in Float3.
+   * Square roots values in Float3. Negative values give NaN.
    *
-   * @return Returns a reference to this Float3 square rooted.
+   * @return Returns the square roots in a new Float3.
    */
   public Float3 sqrt() {
     Float3 ret = new Float3();
@@ -340,7 +379,7 @@ public class Float3 {
   /**
    * Set the value of this Float3.
    *
-   * @param b Double array that is copied.
+   * @param b Float array that is copied.
    * @return A reference to this Float3.
    */
   public Float3 set(float[] b) {
