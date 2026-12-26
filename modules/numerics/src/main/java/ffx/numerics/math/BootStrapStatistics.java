@@ -50,6 +50,16 @@ import static org.apache.commons.math3.util.FastMath.sqrt;
  * The BootStrapStatistics class uses bootstrapping to estimate statistics from a
  * given population.
  *
+ * <p>The observations (the values from first to last by stride) are resampled with replacement,
+ * once for each observation, and the (weighted) mean of every resample is recorded. The statistics
+ * are those of this distribution of resampled means: {@link #mean} is its mean, an estimate of the
+ * mean of the observations, and {@link #sd} and {@link #var} are its standard deviation and
+ * variance, which are the bootstrap standard error of the mean and its square. The remaining
+ * values (min, max, sum, sumWeights, varPopulation, sdPopulation and dof) also describe the
+ * resampled means, with {@link #count} the number of observations.
+ *
+ * <p>The result is random unless a seeded {@link Random} is supplied.
+ *
  * @author Michael J. Schnieders
  * @author Rose Gogal
  * @since 1.0
@@ -162,14 +172,36 @@ public class BootStrapStatistics {
    * @param stride  Stride between values used.
    */
   public BootStrapStatistics(double[] values, @Nullable double[] weights, int first, int last, int stride) {
+    this(values, weights, first, last, stride, new Random());
+  }
+
+  /**
+   * Constructs a static summary of a statistic from provided values, using the given source of
+   * randomness (for example a seeded one, for reproducible results).
+   *
+   * @param values  Values to summarize.
+   * @param weights Weights for each value, indexed like the values (null for weights of 1.0).
+   * @param first   First value to use.
+   * @param last    One past the last value to use (exclusive).
+   * @param stride  Stride between values used (at least 1).
+   * @param random  Source of randomness for the resampling.
+   */
+  public BootStrapStatistics(double[] values, @Nullable double[] weights, int first, int last, int stride,
+                             Random random) {
     if (values == null) {
       throw new IllegalArgumentException(" Cannot have null values!");
     }
     int nValues = getNumberOfValues(values, first, last);
+    if (stride < 1) {
+      throw new IllegalArgumentException(format(" The stride %d must be at least 1.", stride));
+    }
 
     if (weights == null) {
       weights = new double[nValues];
       fill(weights, 1.0);
+    } else if (weights.length < last) {
+      throw new IllegalArgumentException(
+          format(" The %d weights do not cover the values up to %d.", weights.length, last));
     }
 
     int tempCount = (last - first);
@@ -195,7 +227,7 @@ public class BootStrapStatistics {
       descString = format(" Summary of single observation: value is %17.14g", mean);
     } else {
       // Collect Bootstrap Results
-      RunningStatistics runningStatistics = getRunningStatistics(values, weights);
+      RunningStatistics runningStatistics = getRunningStatistics(values, weights, first, stride, random);
       min = runningStatistics.getMin();
       max = runningStatistics.getMax();
       mean = runningStatistics.getMean();
@@ -208,7 +240,7 @@ public class BootStrapStatistics {
       sd = runningStatistics.getStandardDeviation();
       tDist = new TDistribution(dof);
       descString = format(
-          " Summary of %d observations: sum is %17.14g, mean is %17.14g, min is %17.14g, "
+          " Bootstrap summary of the mean of %d observations: sum is %17.14g, mean is %17.14g, min is %17.14g, "
               + "max is %17.14g, and the sum of weights is %17.14g"
               + "\nSample standard deviation: %17.14g (dof = %d)"
               + "\nPopulation standard deviation: %17.14g (dof = %d)",
@@ -216,15 +248,16 @@ public class BootStrapStatistics {
     }
   }
 
-  private RunningStatistics getRunningStatistics(double[] values, double[] weights) {
+  private RunningStatistics getRunningStatistics(double[] values, double[] weights, int first, int stride,
+                                                 Random random) {
     RunningStatistics bootstrapRunningStatistics = new RunningStatistics();
-    Random random = new Random();
 
     for (int bs = 0; bs < count; bs++) {
       // Collect the mean for one Bootstrap round.
       RunningStatistics bootstrapRound = new RunningStatistics();
       for (int i = 0; i < count; i++) {
-        int j = random.nextInt((int) count);
+        // Draw one of the observations, which are the values at first, first + stride, ...
+        int j = first + stride * random.nextInt((int) count);
         bootstrapRound.addValue(values[j], weights[j]);
       }
       // Add the mean from this round.
@@ -252,7 +285,7 @@ public class BootStrapStatistics {
   /**
    * Computes a 95% confidence interval based on a Student's T-distribution.
    *
-   * @return 95% confidence interval.
+   * @return The half width of the 95% confidence interval of the mean.
    */
   public double confidenceInterval() {
     return confidenceInterval(0.05);
@@ -262,15 +295,17 @@ public class BootStrapStatistics {
    * Computes a confidence interval based on a Student's T-distribution.
    *
    * @param alpha Alpha (e.g. 0.05 for a 95% CI).
-   * @return Confidence interval.
+   * @return The half width of the confidence interval of the mean, so the mean +/- this value.
    */
   public double confidenceInterval(double alpha) {
-    if (dof == 0) {
+    if (tDist == null) {
       throw new IllegalArgumentException(
           " Cannot calculate confidence intervals when there are no degrees of freedom!");
     }
-    double critVal = tDist.inverseCumulativeProbability(0.5 * (1.0 - alpha));
-    return critVal * sd / sqrt(count);
+    // The two-sided critical value is the 1 - alpha/2 quantile. The standard deviation is already
+    // the standard error of the mean, so it is not divided by the square root of the count again.
+    double critVal = tDist.inverseCumulativeProbability(1.0 - 0.5 * alpha);
+    return critVal * sd;
   }
 
   /**
@@ -283,7 +318,7 @@ public class BootStrapStatistics {
   }
 
   /**
-   * The standard deviation.
+   * The standard deviation of the resampled means, the bootstrap standard error of the mean.
    *
    * @return Return the standard deviation.
    */
@@ -292,7 +327,7 @@ public class BootStrapStatistics {
   }
 
   /**
-   * The variance.
+   * The variance of the resampled means, the square of the bootstrap standard error of the mean.
    *
    * @return Return the variance.
    */

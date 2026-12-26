@@ -39,7 +39,6 @@ package ffx.numerics.math;
 
 import static java.lang.String.format;
 import static java.util.Arrays.fill;
-import static org.apache.commons.math3.util.FastMath.abs;
 import static org.apache.commons.math3.util.FastMath.max;
 import static org.apache.commons.math3.util.FastMath.min;
 import static org.apache.commons.math3.util.FastMath.sqrt;
@@ -54,6 +53,13 @@ import javax.annotation.Nullable;
  *
  * <p>This is intended for accuracy and numerical stability, not necessarily for performance (e.g.
  * using Kahan summation).
+ *
+ * <p>Each value has a positive weight (1.0 by default). The mean is the weighted mean, the
+ * population variance is the weighted mean of the squared deviations from it, and the sample
+ * variance uses the unbiased "reliability weights" correction, W - sum(w^2) / W, where W is the sum
+ * of the weights. Neither variance depends on the scale of the weights, and for equal weights they
+ * reduce to the usual divisors of N and N - 1. The count, sum, min and max do not depend on the
+ * weights. These definitions are the same as for {@link RunningStatistics}.
  *
  * @author Michael J. Schnieders
  * @author Jacob M. Litman
@@ -171,7 +177,7 @@ public class SummaryStatistics {
    *
    * @param values Values to summarize.
    * @param first  First value to use.
-   * @param last   Last value to use.
+   * @param last   One past the last value to use (exclusive).
    */
   public SummaryStatistics(double[] values, int first, int last) {
     this(values, null, first, last, 1);
@@ -183,8 +189,8 @@ public class SummaryStatistics {
    *
    * @param values Values to summarize.
    * @param first  First value to use.
-   * @param last   Last value to use.
-   * @param stride Stride between values used.
+   * @param last   One past the last value to use (exclusive).
+   * @param stride Stride between values used (at least 1).
    */
   public SummaryStatistics(double[] values, int first, int last, int stride) {
     this(values, null, first, last, stride);
@@ -194,10 +200,10 @@ public class SummaryStatistics {
    * Constructs a static summary of a statistic from provided values.
    *
    * @param values  Values to summarize.
-   * @param weights Weights for each value.
+   * @param weights Weights for each value, indexed like the values (null for weights of 1.0).
    * @param first   First value to use.
-   * @param last    Last value to use.
-   * @param stride  Stride between values used.
+   * @param last    One past the last value to use (exclusive).
+   * @param stride  Stride between values used (at least 1).
    */
   public SummaryStatistics(@Nullable double[] values, @Nullable double[] weights, int first, int last, int stride) {
     if (values == null) {
@@ -216,9 +222,16 @@ public class SummaryStatistics {
               last, (first + 1), nVals));
     }
 
+    if (stride < 1) {
+      throw new IllegalArgumentException(format(" The stride %d must be at least 1.", stride));
+    }
+
     if (weights == null) {
       weights = new double[nVals];
       fill(weights, 1.0);
+    } else if (weights.length < last) {
+      throw new IllegalArgumentException(
+          format(" The %d weights do not cover the values up to %d.", weights.length, last));
     }
 
     int tempCount = (last - first);
@@ -247,10 +260,11 @@ public class SummaryStatistics {
       double meanAcc = 0;
       double varAcc = 0;
       double minAcc = Double.MAX_VALUE;
-      double maxAcc = Double.MIN_VALUE;
+      double maxAcc = -Double.MAX_VALUE;
       double sumAcc = 0;
       double comp = 0;
       double weightAcc = 0;
+      double weightSquaredAcc = 0;
 
       for (int i = 0; i < count; i++) {
         int ii = first + (i * stride);
@@ -259,6 +273,7 @@ public class SummaryStatistics {
         double priorMean = meanAcc;
         double weight = weights[ii];
         weightAcc += weight;
+        weightSquaredAcc += weight * weight;
 
         double y = val - comp;
         double t = sumAcc + y;
@@ -268,9 +283,9 @@ public class SummaryStatistics {
         minAcc = min(minAcc, val);
         maxAcc = max(maxAcc, val);
 
+        // Weighted incremental update (West, 1979).
         double invCount = weight / weightAcc;
         meanAcc += ((val - meanAcc) * invCount);
-        // TODO: Check correctness of variance accumulation when weight != 1.0.
         varAcc += ((val - priorMean) * (val - meanAcc)) * weight;
       }
 
@@ -279,12 +294,11 @@ public class SummaryStatistics {
       mean = meanAcc;
       sum = sumAcc;
       sumWeights = weightAcc;
-      // Mean via Kahan summation and online mean estimation should be pretty close to each other.
-      assert abs(mean - (sum / count)) < 1.0E-11;
-      varPopulation = varAcc / count;
+      varPopulation = varAcc / weightAcc;
       sdPopulation = sqrt(varPopulation);
       dof = count - 1;
-      var = varAcc / dof;
+      // Unbiased for reliability weights; equal to varAcc / (count - 1) when the weights are equal.
+      var = varAcc / (weightAcc - weightSquaredAcc / weightAcc);
       sd = sqrt(var);
       tDist = new TDistribution(dof);
 
@@ -301,7 +315,7 @@ public class SummaryStatistics {
   /**
    * Computes a 95% confidence interval based on a Student's T-distribution.
    *
-   * @return 95% confidence interval.
+   * @return The half width of the 95% confidence interval of the mean.
    */
   public double confidenceInterval() {
     return confidenceInterval(0.05);
@@ -311,14 +325,15 @@ public class SummaryStatistics {
    * Computes a confidence interval based on a Student's T-distribution.
    *
    * @param alpha Alpha (e.g. 0.05 for a 95% CI).
-   * @return Confidence interval.
+   * @return The half width of the confidence interval of the mean, so the mean +/- this value.
    */
   public double confidenceInterval(double alpha) {
-    if (dof == 0) {
+    if (tDist == null) {
       throw new IllegalArgumentException(
           " Cannot calculate confidence intervals when there are no degrees of freedom!");
     }
-    double critVal = tDist.inverseCumulativeProbability(0.5 * (1.0 - alpha));
+    // The two-sided critical value is the 1 - alpha/2 quantile.
+    double critVal = tDist.inverseCumulativeProbability(1.0 - 0.5 * alpha);
     return critVal * sd / sqrt(count);
   }
 

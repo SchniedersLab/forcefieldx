@@ -53,6 +53,15 @@ import static org.apache.commons.math3.util.FastMath.sqrt;
  *
  * <p>This is effectively a dynamic version of SummaryStatistics.
  *
+ * <p>Each value has a positive weight (1.0 by default). The mean is the weighted mean, the
+ * population variance is the weighted mean of the squared deviations from it, and the sample
+ * variance uses the unbiased "reliability weights" correction, W - sum(w^2) / W, where W is the sum
+ * of the weights. Neither variance depends on the scale of the weights, and for equal weights they
+ * reduce to the usual divisors of N and N - 1. The count, sum, min and max do not depend on the
+ * weights.
+ *
+ * <p>An instance is not thread safe.
+ *
  * @author Michael J. Schnieders
  * @author Jacob M. Litman
  * @since 1.0
@@ -61,11 +70,13 @@ public class RunningStatistics {
 
   // Weight-sensitive values.
   private double mean = 0;
+  // The weighted sum of squared deviations from the mean.
   private double var = 0;
   private double weight = 0;
+  private double weightSquared = 0;
   // Weight-insensitive values.
   private double min = Double.MAX_VALUE;
-  private double max = Double.MIN_VALUE;
+  private double max = -Double.MAX_VALUE;
   private long count = 0;
   private double sum = 0;
   private long dof = -1;
@@ -90,17 +101,36 @@ public class RunningStatistics {
   /**
    * Add a value and update key variables.
    *
+   * <p>If the value or weight is not finite the statistics are left unchanged and an exception is
+   * thrown.
+   *
    * @param val    Value to add.
    * @param weight Weight to give the value.
+   * @throws IllegalArgumentException if adding the value would make the variance NaN.
    */
   public void addValue(double val, double weight) {
     assert isFinite(val);
     assert isFinite(weight);
     assert weight > 0.0;
+
+    // Weighted incremental update (West, 1979): the new mean and sum of squared deviations.
+    double newWeight = this.weight + weight;
+    double newMean = mean + (val - mean) * (weight / newWeight);
+    double newVar = var + ((val - mean) * (val - newMean)) * weight;
+    if (isNaN(newVar)) {
+      throw new IllegalArgumentException(
+          format(" Val %.5f w/ wt %.3f resulted in NaN varAcc; current state %s",
+              val, weight, new SummaryStatistics(this)));
+    }
+
     ++count;
     ++dof;
-    double priorMean = mean;
-    this.weight += weight;
+    this.weight = newWeight;
+    this.weightSquared += weight * weight;
+    mean = newMean;
+    var = newVar;
+
+    // Kahan summation.
     double y = val - comp;
     double t = sum + y;
     comp = (t - sum) - y;
@@ -108,27 +138,20 @@ public class RunningStatistics {
 
     min = min(min, val);
     max = max(max, val);
-    double invCount = 1.0 / this.weight;
-    mean += ((val - mean) * invCount);
-    var += ((val - priorMean) * (val - mean)) * weight;
-    if (isNaN(var)) {
-      throw new IllegalArgumentException(
-          format(" Val %.5f w/ wt %.3f resulted in NaN varAcc; current state %s",
-              val, weight, new SummaryStatistics(this)));
-    }
   }
 
   /**
-   * Add a RunningStatistics object to this one.
+   * Discard all values, returning this accumulator to its initial state.
    */
   public void reset() {
     // Weight-sensitive values.
     mean = 0;
     var = 0;
     weight = 0;
+    weightSquared = 0;
     // Weight-insensitive values.
     min = Double.MAX_VALUE;
-    max = Double.MIN_VALUE;
+    max = -Double.MAX_VALUE;
     count = 0;
     sum = 0;
     dof = -1;
@@ -145,9 +168,9 @@ public class RunningStatistics {
   }
 
   /**
-   * Get the DOF.
+   * Get the degrees of freedom.
    *
-   * @return Returns DOF.
+   * @return Returns the count minus one (so -1 when no value has been added).
    */
   public long getDOF() {
     return dof;
@@ -156,7 +179,7 @@ public class RunningStatistics {
   /**
    * Get the max.
    *
-   * @return Returns the max.
+   * @return Returns the max, or -Double.MAX_VALUE if no value has been added.
    */
   public double getMax() {
     return max;
@@ -165,7 +188,7 @@ public class RunningStatistics {
   /**
    * Gets the mean as of the last value added.
    *
-   * @return Current running mean.
+   * @return Current running (weighted) mean.
    */
   public double getMean() {
     return mean;
@@ -174,7 +197,7 @@ public class RunningStatistics {
   /**
    * Get the min.
    *
-   * @return Returns the min.
+   * @return Returns the min, or Double.MAX_VALUE if no value has been added.
    */
   public double getMin() {
     return min;
@@ -190,18 +213,18 @@ public class RunningStatistics {
   }
 
   /**
-   * Get the population variance.
+   * Get the population variance, the weighted mean of the squared deviations from the mean.
    *
-   * @return Returns the population variance.
+   * @return Returns the population variance (NaN if no value has been added).
    */
   public double getPopulationVariance() {
-    return var / ((double) count);
+    return var / weight;
   }
 
   /**
    * Get the standard deviation.
    *
-   * @return Returns the standard deviation.
+   * @return Returns the sample standard deviation (NaN for fewer than two values).
    */
   public double getStandardDeviation() {
     return sqrt(getVariance());
@@ -217,18 +240,21 @@ public class RunningStatistics {
   }
 
   /**
-   * Get the variance.
+   * Get the sample variance, which is unbiased for independent values.
    *
-   * @return Returns the variance.
+   * @return Returns the sample variance (NaN for fewer than two values).
    */
   public double getVariance() {
-    return var / ((double) dof);
+    if (count < 2) {
+      return Double.NaN;
+    }
+    return var / (weight - weightSquared / weight);
   }
 
   /**
    * Get the weight.
    *
-   * @return Returns the weight.
+   * @return Returns the sum of the weights.
    */
   public double getWeight() {
     return weight;
