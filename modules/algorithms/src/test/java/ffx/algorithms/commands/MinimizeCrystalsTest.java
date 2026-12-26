@@ -65,7 +65,7 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
   @Test
   public void testCrystalMinConvergenceCriteria() {
     // Set-up the input arguments for the script.
-    String[] args = {"-e", "0.25", "-f", "molecule", getResourcePath("acetamide.xtal.xyz")};
+    String[] args = {"-e", "0.1", "-f", "molecule", getResourcePath("acetamide.xtal.xyz")};
     binding.setVariable("args", args);
     binding.setVariable("baseDir", registerTemporaryDirectory().toFile());
 
@@ -73,10 +73,11 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
     MinimizeCrystals xtalMin = new MinimizeCrystals(binding).run();
     algorithmsScript = xtalMin;
 
-    double expectedPotentialEnergy = -32.72658281436831;
+    // The minimum is -33.219 kcal/mol; a loose criterion ends within ~0.01 kcal/mol of it.
+    double expectedPotentialEnergy = -33.21;
     double actualPotentialEnergy =
         xtalMin.getPotentials().get(xtalMin.getPotentials().size() - 1).getTotalEnergy();
-    assertEquals(expectedPotentialEnergy, actualPotentialEnergy, 1E-6);
+    assertEquals(expectedPotentialEnergy, actualPotentialEnergy, 2.0E-2);
   }
 
   /**
@@ -101,12 +102,13 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
   }
 
   /**
-   * Tests the fractional flag of the CrystalMin class.
+   * Tests the fractional flag of the CrystalMin class (coordinates and lattice together, with all
+   * atoms maintaining their fractional coordinates as the unit cell changes).
    */
   @Test
   public void testCrystalMinFractional() {
     // Set-up the input arguments for the script.
-    String[] args = {"-f", "ATOM", "-e", "0.24", getResourcePath("acetamide.xtal.xyz")};
+    String[] args = {"-f", "ATOM", "-e", "0.1", getResourcePath("acetamide.xtal.xyz")};
     binding.setVariable("args", args);
     binding.setVariable("baseDir", registerTemporaryDirectory().toFile());
 
@@ -114,11 +116,12 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
     MinimizeCrystals xtalMin = new MinimizeCrystals(binding).run();
     algorithmsScript = xtalMin;
 
-    double expectedPotentialEnergy = -32.54443798845555;
+    // The minimum is -33.219 kcal/mol; a loose criterion ends within ~0.01 kcal/mol of it.
+    double expectedPotentialEnergy = -33.21;
 
     double actualPotentialEnergy =
         xtalMin.getPotentials().get(xtalMin.getPotentials().size() - 1).getTotalEnergy();
-    assertEquals(expectedPotentialEnergy, actualPotentialEnergy, 1E-6);
+    assertEquals(expectedPotentialEnergy, actualPotentialEnergy, 2.0E-2);
   }
 
   @Test
@@ -138,7 +141,7 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
   @Test
   public void testCrystalMinIterations() {
     // Set-up the input arguments for the script.
-    String[] args = {"-I", "1", "-e", "0.25", "-f", "molecule", getResourcePath("acetamide.xtal.xyz")};
+    String[] args = {"-I", "1", "-e", "0.1", "-f", "molecule", getResourcePath("acetamide.xtal.xyz")};
 
     binding.setVariable("args", args);
     binding.setVariable("baseDir", registerTemporaryDirectory().toFile());
@@ -147,11 +150,11 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
     MinimizeCrystals xtalMin = new MinimizeCrystals(binding).run();
     algorithmsScript = xtalMin;
 
-    double expectedPotentialEnergy = -32.63131694976352;
+    double expectedPotentialEnergy = -32.60217770146748;
 
     double actualPotentialEnergy =
         xtalMin.getPotentials().get(xtalMin.getPotentials().size() - 1).getTotalEnergy();
-    assertEquals(expectedPotentialEnergy, actualPotentialEnergy, 1E-6);
+    assertEquals(expectedPotentialEnergy, actualPotentialEnergy, 1E-3);
   }
 
   private static final List<String> RESULT_NAMES = List.of("Energy (kcal/mol)", "RMS Gradient (scaled)",
@@ -165,7 +168,7 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
   public void testCrystalMinResults() {
     assertTrue(new MinimizeCrystals(binding).getResults().isEmpty());
 
-    String[] args = {"-e", "0.25", "-f", "molecule", getResourcePath("acetamide.xtal.xyz")};
+    String[] args = {"-e", "0.1", "-f", "molecule", getResourcePath("acetamide.xtal.xyz")};
     binding.setVariable("args", args);
     binding.setVariable("baseDir", registerTemporaryDirectory().toFile());
     MinimizeCrystals xtalMin = new MinimizeCrystals(binding).run();
@@ -221,5 +224,47 @@ public class MinimizeCrystalsTest extends AlgorithmsTest {
         xtalMin.getPotentials().get(xtalMin.getPotentials().size() - 1).getTotalEnergy();
     assertEquals(potentialEnergy, (Double) results.get("Energy (kcal/mol)"), 1E-6);
     assertTrue((Integer) results.get("Iterations") > 0);
+  }
+
+  /**
+   * Coordinates and lattice parameters optimized together reach the same minimum as cycling between
+   * lattice and coordinate optimization, independent of how atoms follow the changing unit cell.
+   */
+  @Test
+  public void testCrystalMinSimultaneous() {
+    double cycled = minimizedEnergy("-c", "-f", "molecule", "--et", "1.0e-6", "-e", "0.01");
+    // Coordinates and lattice together, without cycling.
+    for (String mode : new String[]{"OFF", "MOLECULE", "ATOM"}) {
+      double simultaneous = minimizedEnergy("-f", mode, "-e", "0.01");
+      assertEquals("Simultaneous optimization (" + mode + ") differs from cycling.",
+          cycled, simultaneous, 0.01);
+    }
+    // The minimum is well below the initial energy (-32.5357 kcal/mol).
+    assertTrue(cycled < -33.2);
+  }
+
+  /**
+   * Without -f, atoms follow the unit cell as molecular centers of mass (MOLECULE), not as fixed Cartesian
+   * coordinates (OFF). After a single iteration the three schemes sit at different energies.
+   */
+  @Test
+  public void testCrystalMinDefaultFractional() {
+    double byDefault = minimizedEnergy("-I", "1", "-e", "0.1");
+    double molecule = minimizedEnergy("-I", "1", "-e", "0.1", "-f", "molecule");
+    double off = minimizedEnergy("-I", "1", "-e", "0.1", "-f", "off");
+    assertEquals("The default should be MOLECULE.", molecule, byDefault, 1E-6);
+    // OFF reaches -32.6071 kcal/mol after one iteration, MOLECULE reaches -32.6022 kcal/mol.
+    assertTrue("OFF should differ from MOLECULE after one iteration.", Math.abs(off - molecule) > 1E-3);
+  }
+
+  private double minimizedEnergy(String... options) {
+    String[] args = new String[options.length + 1];
+    System.arraycopy(options, 0, args, 0, options.length);
+    args[options.length] = getResourcePath("acetamide.xtal.xyz");
+    binding.setVariable("args", args);
+    binding.setVariable("baseDir", registerTemporaryDirectory().toFile());
+    MinimizeCrystals xtalMin = new MinimizeCrystals(binding).run();
+    algorithmsScript = xtalMin;
+    return xtalMin.getPotentials().get(xtalMin.getPotentials().size() - 1).getTotalEnergy();
   }
 }

@@ -47,13 +47,27 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
 
+import static ffx.numerics.math.MatrixMath.vec3Mat3;
 import static org.apache.commons.math3.util.FastMath.toDegrees;
 
 /**
  * This class computes the energy and Cartesian coordinate gradient, plus finite difference
  * derivatives of lattice parameters.
+ * <p>
+ * When atomic coordinates and lattice parameters are optimized together, the atomic variables are
+ * Cartesian coordinates for the unit cell that was current when the fractional coordinate mode was
+ * set (the reference cell). The mode determines how atoms follow a change in the lattice parameters:
+ * <ul>
+ *   <li>OFF: atoms keep their Cartesian coordinates.</li>
+ *   <li>MOLECULE: the center of mass of each molecule keeps its fractional coordinates, and the
+ *   intramolecular geometry is unchanged.</li>
+ *   <li>ATOM: every atom keeps its fractional coordinates.</li>
+ * </ul>
+ * The modes describe the same energy surface in different coordinates, and so they converge to the same minimum,
+ * but at different rates because they differ in conditioning. If only lattice parameters are variables
+ * (latticeOnly), atoms keep their fractional coordinates for the MOLECULE and ATOM modes.
  *
- * @author Jooyeon Park
+ * @author Jooyeon Park and Michael J. Schnieders
  * @since 1.0
  */
 public class XtalEnergy implements Potential {
@@ -91,6 +105,35 @@ public class XtalEnergy implements Potential {
   private double[] scaling;
   private double totalEnergy;
   private FractionalMode fractionalMode = FractionalMode.OFF;
+  /**
+   * The unit cell at the time the fractional coordinate mode was set. When atomic coordinates and
+   * lattice parameters are optimized together in a fractional mode, the atomic variables are the
+   * Cartesian coordinates for this reference cell.
+   */
+  private Crystal referenceCell;
+  /**
+   * The group (polymer, molecule, water or ion) of each active atom, numbered as in
+   * {@link MolecularAssembly#getMoleculeNumbers()} (MOLECULE mode).
+   */
+  private int[] group;
+  /**
+   * The mass fraction of each active atom within its group (MOLECULE mode).
+   */
+  private double[] massFraction;
+  /**
+   * The number of groups (MOLECULE mode).
+   */
+  private int nGroups;
+  /**
+   * The linear map from the reference cell to the current cell (Cartesian to fractional for the
+   * reference cell, followed by fractional to Cartesian for the current cell).
+   */
+  private final double[][] cellMap = new double[3][3];
+  /**
+   * The transpose of the cell map. MatrixMath.vec3Mat3(v, A) is the product of the transpose of A with v,
+   * so S v is vec3Mat3(v, cellMapT) and the transpose of S times v is vec3Mat3(v, cellMap).
+   */
+  private final double[][] cellMapT = new double[3][3];
 
   /**
    * Constructor for XtalEnergy.
@@ -207,7 +250,12 @@ public class XtalEnergy implements Potential {
     } else {
       // Compute energy and gradient.
       totalEnergy = forceFieldEnergy.energyAndGradient(xyz, gr);
-
+      // Load the Cartesian coordinate gradient into the optimizer's gradient array.
+      if (fractionalMode == FractionalMode.OFF) {
+        System.arraycopy(gr, 0, g, 0, 3 * nActive);
+      } else {
+        carryGradient(gr, g);
+      }
     }
 
     // Both coordinates and gradient are scaled if applicable.
@@ -356,6 +404,33 @@ public class XtalEnergy implements Potential {
   public void setFractionalCoordinateMode(FractionalMode fractionalMode) {
     this.fractionalMode = fractionalMode;
     molecularAssembly.setFractionalMode(fractionalMode);
+    if (!latticeOnly && fractionalMode != FractionalMode.OFF) {
+      // The atomic variables are Cartesian coordinates for the current (reference) cell.
+      referenceCell = new Crystal(unitCell.a, unitCell.b, unitCell.c,
+          unitCell.alpha, unitCell.beta, unitCell.gamma, unitCell.spaceGroup.shortName);
+      defineGroups();
+    }
+  }
+
+  /**
+   * Assign each active atom to a group (polymer, molecule, water or ion) using the molecule numbers
+   * of the assembly, and compute its mass fraction within the group.
+   */
+  private void defineGroups() {
+    int[] molecule = molecularAssembly.getMoleculeNumbers();
+    nGroups = molecularAssembly.getNumberOfMolecules();
+    group = new int[nActive];
+    massFraction = new double[nActive];
+    // The center of mass of a group is defined by its active atoms.
+    double[] groupMass = new double[nGroups];
+    for (int i = 0; i < nActive; i++) {
+      Atom atom = activeAtoms[i];
+      group[i] = molecule[atom.getXyzIndex() - 1];
+      groupMass[group[i]] += atom.getMass();
+    }
+    for (int i = 0; i < nActive; i++) {
+      massFraction[i] = activeAtoms[i].getMass() / groupMass[group[i]];
+    }
   }
 
   /**
@@ -382,96 +457,101 @@ public class XtalEnergy implements Potential {
    */
   private void unitCellParameterDerivatives(double[] x, double[] g) {
     int index = 3 * nActive;
-      double eps = 1.0e-5;
-      double deps = toDegrees(eps);
-      SpaceGroup spaceGroup = crystal.spaceGroup;
-      switch (spaceGroup.latticeSystem) {
-        case TRICLINIC_LATTICE -> {
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = finiteDifference(x, index, deps);
-          index++;
-          g[index] = finiteDifference(x, index, deps);
-          index++;
-          g[index] = finiteDifference(x, index, deps);
-        }
-        case MONOCLINIC_LATTICE -> {
-          // alpha = gamma = 90
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = 0.0;
-          index++;
-          g[index] = finiteDifference(x, index, deps);
-          index++;
-          g[index] = 0.0;
-        }
-        case ORTHORHOMBIC_LATTICE -> {
-          // alpha = beta = gamma = 90
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = 0.0;
-          index++;
-          g[index] = 0.0;
-          index++;
-          g[index] = 0.0;
-        }
-        case TETRAGONAL_LATTICE, // a = b, alpha = beta = gamma = 90
-             HEXAGONAL_LATTICE // a = b, alpha = beta = 90, gamma = 120
-            -> {
-          g[index] = finiteDifference2(x, index, index + 1, eps);
-          index++;
-          g[index] = g[index - 1];
-          index++;
-          g[index] = finiteDifference(x, index, eps);
-          index++;
-          g[index] = 0.0;
-          index++;
-          g[index] = 0.0;
-          index++;
-          g[index] = 0.0;
-        }
-        case RHOMBOHEDRAL_LATTICE -> {
-          // a = b = c, alpha = beta = gamma
-          g[index] = finiteDifference3(x, index, index + 1, index + 2, eps);
-          index++;
-          g[index] = g[index - 1];
-          index++;
-          g[index] = g[index - 2];
-          index++;
-          g[index] = finiteDifference3(x, index, index + 1, index + 2, deps);
-          index++;
-          g[index] = g[index - 1];
-          index++;
-          g[index] = g[index - 2];
-        }
-        // a = b, alpha = beta = 90, gamma = 120
-        case CUBIC_LATTICE -> {
-          // a = b = c, alpha = beta = gamma = 90
-          g[index] = finiteDifference3(x, index, index + 1, index + 2, eps);
-          index++;
-          g[index] = g[index - 1];
-          index++;
-          g[index] = g[index - 2];
-          index++;
-          g[index] = 0.0;
-          index++;
-          g[index] = 0.0;
-          index++;
-          g[index] = 0.0;
-        }
+    double eps = 1.0e-5;
+    double deps = toDegrees(eps);
+    SpaceGroup spaceGroup = crystal.spaceGroup;
+    switch (spaceGroup.latticeSystem) {
+      case TRICLINIC_LATTICE -> {
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = finiteDifference(x, index, deps);
+        index++;
+        g[index] = finiteDifference(x, index, deps);
+        index++;
+        g[index] = finiteDifference(x, index, deps);
       }
+      case MONOCLINIC_LATTICE -> {
+        // alpha = gamma = 90
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = 0.0;
+        index++;
+        g[index] = finiteDifference(x, index, deps);
+        index++;
+        g[index] = 0.0;
+      }
+      case ORTHORHOMBIC_LATTICE -> {
+        // alpha = beta = gamma = 90
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = 0.0;
+        index++;
+        g[index] = 0.0;
+        index++;
+        g[index] = 0.0;
+      }
+      case TETRAGONAL_LATTICE, // a = b, alpha = beta = gamma = 90
+           HEXAGONAL_LATTICE // a = b, alpha = beta = 90, gamma = 120
+          -> {
+        // The finite-difference derivative is with respect to the shared a = b length, which is
+        // the sum of the derivatives for the two (identically weighted) variables, so each of
+        // the two variables receives half.
+        g[index] = 0.5 * finiteDifference2(x, index, index + 1, eps);
+        index++;
+        g[index] = g[index - 1];
+        index++;
+        g[index] = finiteDifference(x, index, eps);
+        index++;
+        g[index] = 0.0;
+        index++;
+        g[index] = 0.0;
+        index++;
+        g[index] = 0.0;
+      }
+      case RHOMBOHEDRAL_LATTICE -> {
+        // a = b = c, alpha = beta = gamma
+        // Each shared parameter (a = b = c, alpha = beta = gamma) receives one third of the
+        // finite-difference derivative with respect to the shared value.
+        g[index] = finiteDifference3(x, index, index + 1, index + 2, eps) / 3.0;
+        index++;
+        g[index] = g[index - 1];
+        index++;
+        g[index] = g[index - 2];
+        index++;
+        g[index] = finiteDifference3(x, index, index + 1, index + 2, deps) / 3.0;
+        index++;
+        g[index] = g[index - 1];
+        index++;
+        g[index] = g[index - 2];
+      }
+      // a = b, alpha = beta = 90, gamma = 120
+      case CUBIC_LATTICE -> {
+        // a = b = c, alpha = beta = gamma = 90
+        g[index] = finiteDifference3(x, index, index + 1, index + 2, eps) / 3.0;
+        index++;
+        g[index] = g[index - 1];
+        index++;
+        g[index] = g[index - 2];
+        index++;
+        g[index] = 0.0;
+        index++;
+        g[index] = 0.0;
+        index++;
+        g[index] = 0.0;
+      }
+    }
 
     // Scale finite-difference partial derivatives of lattice parameters.
     // Coordinate scaling has already been applied.
@@ -482,6 +562,12 @@ public class XtalEnergy implements Potential {
         index++;
       }
     }
+
+    // The finite-difference displacements leave the assembly at the last displaced lattice
+    // parameters; restore the coordinates and lattice parameters from the optimizer.
+    unscaleCoordinates(x);
+    setCoordinates(x);
+    scaleCoordinates(x);
   }
 
   /**
@@ -595,14 +681,127 @@ public class XtalEnergy implements Potential {
     if (scaling != null) {
       int len = x.length;
       for (int i = 0; i < len; i++) {
-        if (fractionalMode == FractionalMode.OFF) {
-          g[i] /= scaling[i];
-        } else {
-          // If we're maintaining fractional coordinates,
-          // the atomic coordinate derivatives can be zero.
+        if (latticeOnly && fractionalMode != FractionalMode.OFF) {
+          // The atoms maintain their fractional coordinates, so their derivatives are zero.
           g[i] = 0.0;
+        } else {
+          g[i] /= scaling[i];
         }
         x[i] *= scaling[i];
+      }
+    }
+  }
+
+  /**
+   * Position the atoms for the current unit cell. The optimizer's atomic coordinates are Cartesian
+   * coordinates for the reference unit cell. In ATOM mode, each atom keeps its fractional
+   * coordinates; in MOLECULE mode, the center of mass of each group keeps its fractional
+   * coordinates, while the intramolecular geometry is unchanged.
+   *
+   * @param x The optimizer's coordinates (unscaled).
+   */
+  private void carryCoordinates(double[] x) {
+    updateCellMap();
+    double[] v = new double[3];
+    double[] t = new double[3];
+    double[][] com = null;
+    if (fractionalMode == FractionalMode.MOLECULE) {
+      com = new double[nGroups][3];
+      for (int i = 0; i < nActive; i++) {
+        int k = group[i];
+        double w = massFraction[i];
+        com[k][0] += w * x[3 * i];
+        com[k][1] += w * x[3 * i + 1];
+        com[k][2] += w * x[3 * i + 2];
+      }
+    }
+    int index = 0;
+    for (int i = 0; i < nActive; i++) {
+      double xx = x[index];
+      double yy = x[index + 1];
+      double zz = x[index + 2];
+      if (fractionalMode == FractionalMode.ATOM) {
+        v[0] = xx;
+        v[1] = yy;
+        v[2] = zz;
+        vec3Mat3(v, cellMapT, t);
+        xx = t[0];
+        yy = t[1];
+        zz = t[2];
+      } else {
+        // Translate with the center of mass of the group.
+        vec3Mat3(com[group[i]], cellMapT, t);
+        xx += t[0] - com[group[i]][0];
+        yy += t[1] - com[group[i]][1];
+        zz += t[2] - com[group[i]][2];
+      }
+      xyz[index] = xx;
+      xyz[index + 1] = yy;
+      xyz[index + 2] = zz;
+      activeAtoms[i].moveTo(xx, yy, zz);
+      index += 3;
+    }
+  }
+
+  /**
+   * Chain rule: the derivative of the energy with respect to the optimizer's atomic coordinates
+   * (Cartesian coordinates for the reference cell) from the Cartesian gradient for the current cell.
+   * The cell map must correspond to the coordinates for which the gradient was computed.
+   *
+   * @param gr Cartesian coordinate gradient (current cell).
+   * @param g  Gradient with respect to the optimizer's atomic coordinates.
+   */
+  private void carryGradient(double[] gr, double[] g) {
+    double[] v = new double[3];
+    double[] t = new double[3];
+    if (fractionalMode == FractionalMode.ATOM) {
+      for (int i = 0; i < nActive; i++) {
+        v[0] = gr[3 * i];
+        v[1] = gr[3 * i + 1];
+        v[2] = gr[3 * i + 2];
+        vec3Mat3(v, cellMap, t);
+        g[3 * i] = t[0];
+        g[3 * i + 1] = t[1];
+        g[3 * i + 2] = t[2];
+      }
+      return;
+    }
+    // MOLECULE mode: the sum of the gradient over each group.
+    double[][] sum = new double[nGroups][3];
+    for (int i = 0; i < nActive; i++) {
+      int k = group[i];
+      sum[k][0] += gr[3 * i];
+      sum[k][1] += gr[3 * i + 1];
+      sum[k][2] += gr[3 * i + 2];
+    }
+    for (int i = 0; i < nActive; i++) {
+      int k = group[i];
+      vec3Mat3(sum[k], cellMap, t);
+      double w = massFraction[i];
+      g[3 * i] = gr[3 * i] + w * (t[0] - sum[k][0]);
+      g[3 * i + 1] = gr[3 * i + 1] + w * (t[1] - sum[k][1]);
+      g[3 * i + 2] = gr[3 * i + 2] + w * (t[2] - sum[k][2]);
+    }
+  }
+
+  /**
+   * Update the linear map from Cartesian coordinates for the reference cell to Cartesian
+   * coordinates for the current cell with the same fractional coordinates.
+   */
+  private void updateCellMap() {
+    double[] e = new double[3];
+    double[] f = new double[3];
+    double[] c = new double[3];
+    for (int l = 0; l < 3; l++) {
+      e[0] = 0.0;
+      e[1] = 0.0;
+      e[2] = 0.0;
+      e[l] = 1.0;
+      referenceCell.toFractionalCoordinates(e, f);
+      unitCell.toCartesianCoordinates(f, c);
+      for (int j = 0; j < 3; j++) {
+        cellMap[j][l] = c[j];
+        cellMapT[l][j] = c[j];
       }
     }
   }
@@ -617,7 +816,8 @@ public class XtalEnergy implements Potential {
     assert (x != null);
 
     // Before applying new lattice parameters, store factional coordinates.
-    if (fractionalMode != FractionalMode.OFF) {
+    // This is only needed if the atomic coordinates are not variables.
+    if (latticeOnly && fractionalMode != FractionalMode.OFF) {
       molecularAssembly.computeFractionalCoordinates();
     }
 
@@ -691,8 +891,11 @@ public class XtalEnergy implements Potential {
 
     forceFieldEnergy.setCrystal(crystal);
 
-    // Use the atomic coordinates from the optimizer.
-    if (fractionalMode == FractionalMode.OFF) {
+    if (!latticeOnly && fractionalMode != FractionalMode.OFF) {
+      // Carry the atomic coordinates from the optimizer along with the new unit cell.
+      carryCoordinates(x);
+    } else if (fractionalMode == FractionalMode.OFF) {
+      // Use the atomic coordinates from the optimizer.
       index = 0;
       for (int i = 0; i < nActive; i++) {
         Atom atom = activeAtoms[i];
@@ -706,7 +909,7 @@ public class XtalEnergy implements Potential {
         atom.moveTo(xx, yy, zz);
       }
     } else {
-      // Maintain fractional coordinates.
+      // Maintain fractional coordinates of atoms that are not variables.
       molecularAssembly.moveToFractionalCoordinates();
       index = 0;
       for (int i = 0; i < nActive; i++) {

@@ -92,10 +92,13 @@ public class MinimizeCrystals extends AlgorithmsCommand {
   private boolean coords;
 
   /**
-   * -f or --fractional to set the optimization to maintain fractional coordinates [ATOM/MOLECULE/OFF].
+   * -f or --fractional to set how atoms follow the unit cell as lattice parameters change [ATOM/MOLECULE/OFF].
    */
-  @Option(names = {"-f", "--fractional"}, paramLabel = "OFF", defaultValue = "OFF",
-      description = "Maintain fractional coordinates during lattice optimization [OFF/MOLECULE/ATOM].")
+  @Option(names = {"-f", "--fractional"}, paramLabel = "MOLECULE", defaultValue = "MOLECULE",
+      description = "How atoms follow the unit cell when lattice parameters change: MOLECULE (molecular centers "
+          + "of mass keep their fractional coordinates), ATOM (every atom keeps its fractional coordinates) "
+          + "or OFF (atoms keep their Cartesian coordinates). MOLECULE usually converges fastest when "
+          + "coordinates and lattice are optimized together (the default is MOLECULE).")
   private String fractional;
 
   /**
@@ -312,6 +315,12 @@ public class MinimizeCrystals extends AlgorithmsCommand {
           break;
         }
         energy = newEnergy;
+        if (minimize.getIterations() == 0 && crystalMinimize.getIterations() == 0) {
+          // Both the coordinates and the lattice already satisfy the convergence criterion. The
+          // energy comparison can not end the cycling, because energies with and without the
+          // gradient differ by more than a tight energy tolerance (e.g., due to polarization SCF noise).
+          break;
+        }
         if (minIterations > 0) {
           int coordIters = minimize.getIterations();
           int latticeIters = crystalMinimize.getIterations();
