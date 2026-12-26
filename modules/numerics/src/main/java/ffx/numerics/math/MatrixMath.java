@@ -52,7 +52,7 @@ public final class MatrixMath {
     }
 
     /**
-     * Calculated the determinant for a 3x3 matrix.
+     * Calculate the determinant of a 3x3 matrix.
      *
      * @param m input matrix.
      * @return The determinant.
@@ -79,6 +79,9 @@ public final class MatrixMath {
     /**
      * Compute the inverse of 3x3 matrix. The result is returned in a newly
      * allocated matrix.
+     * <p>
+     * The matrix is not checked for singularity: if the determinant of m is zero, the elements
+     * of the result are infinite or NaN.
      *
      * @param m The input 3x3 matrix.
      * @return Returns the inverse of the input matrix m.
@@ -88,8 +91,11 @@ public final class MatrixMath {
     }
 
     /**
-     * Compute the inverse of 3x3 matrix. If the input matrix m can be specified
-     * for the output matrix to store the result in place.
+     * Compute the inverse of 3x3 matrix. The input matrix m can also be used as the
+     * output matrix, which stores the result in place.
+     * <p>
+     * The matrix is not checked for singularity: if the determinant of m is zero, the elements
+     * of the result are infinite or NaN.
      *
      * @param m      The input 3x3 matrix.
      * @param output The output 3x3 matrix.
@@ -119,8 +125,8 @@ public final class MatrixMath {
     }
 
     /**
-     * Multiple a 3x3 matrix m and a 3x3 matrix n. The output is returned in a newly allocated
-     * 3x3 matrix.
+     * Multiply a 3x3 matrix m and a 3x3 matrix n (m times n). The output is returned in a newly
+     * allocated 3x3 matrix.
      *
      * @param m an input 3x3 matrix.
      * @param n an input 3x3 matrix
@@ -131,8 +137,8 @@ public final class MatrixMath {
     }
 
     /**
-     * Multiple a 3x3 matrix m and a 3x3 matrix n. The output is stored in result. The matrix m or n
-     * can be used for the result matrix.
+     * Multiply a 3x3 matrix m and a 3x3 matrix n (m times n). The output is stored in result. The
+     * matrix m or n can be used for the result matrix.
      *
      * @param m      an input 3x3 matrix.
      * @param n      an input 3x3 matrix
@@ -217,7 +223,8 @@ public final class MatrixMath {
     }
 
     /**
-     * Matrix times a vector representation of a symmetric 3x3 matrix
+     * Matrix times a vector representation of a symmetric 3x3 matrix: the product m S, where S is
+     * the symmetric matrix on the right.
      *
      * @param m input 3x3 matrix.
      * @param v input vector of the form 11, 22, 33, 12, 13, 23
@@ -228,13 +235,14 @@ public final class MatrixMath {
     }
 
     /**
-     * Matrix times a vector representation of a symmetric 3x3 matrix. The input matrix m
-     * can also be used for the output, which overwrites m with the output.
+     * Matrix times a vector representation of a symmetric 3x3 matrix: the product m S, where S is
+     * the symmetric matrix on the right. The input matrix m can also be used for the output, which
+     * overwrites m with the output.
      *
      * @param m      input 3x3 matrix.
      * @param v      input vector of the form 11, 22, 33, 12, 13, 23
      * @param output output 3x3 matrix.
-     * @return matrix product in newly allocated space.
+     * @return Returns the matrix product output.
      */
     public static double[][] mat3SymVec6(double[][] m, double[] v, double[][] output) {
         double r00 = m[0][0] * v[0] + m[0][1] * v[3] + m[0][2] * v[4];
@@ -299,7 +307,9 @@ public final class MatrixMath {
     }
 
     /**
-     * Multiply a 1x3 vector and 3x3 matrix. The output is returned in a newly allocated 1x3 vector.
+     * Multiply a 1x3 (row) vector and 3x3 matrix, v times m, so that element j of the output is the
+     * sum over i of v[i] * m[i][j]. This is the product of the transpose of m with the column vector
+     * v, <em>not</em> of m with v. The output is returned in a newly allocated 1x3 vector.
      *
      * @param v input 1x3 vector.
      * @param m input 3x3 matrix.
@@ -310,8 +320,10 @@ public final class MatrixMath {
     }
 
     /**
-     * Multiply a 1x3 vector and 3x3 matrix. If the vector v is also used for the output, the
-     * output result will overwrite the input values of v.
+     * Multiply a 1x3 (row) vector and 3x3 matrix, v times m, so that element j of the output is the
+     * sum over i of v[i] * m[i][j]. This is the product of the transpose of m with the column vector
+     * v, <em>not</em> of m with v. If the vector v is also used for the output, the output result
+     * will overwrite the input values of v.
      *
      * @param v      input 1x3 vector.
      * @param m      input 3x3 matrix.
