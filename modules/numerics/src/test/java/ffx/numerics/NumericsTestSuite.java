@@ -43,12 +43,14 @@ import ffx.numerics.func1d.QuasiLinearSwitchTest;
 import ffx.numerics.integrate.Integrate1DTest;
 import ffx.numerics.integrate.IntegrationTest;
 import ffx.numerics.math.BootStrapStatisticsTest;
+import ffx.numerics.math.ComplexNumberTest;
 import ffx.numerics.math.Double3Test;
 import ffx.numerics.math.DoubleMathTest;
 import ffx.numerics.math.Float3Test;
 import ffx.numerics.math.FloatMathTest;
 import ffx.numerics.math.MatrixMathTest;
 import ffx.numerics.math.RunningStatisticsTest;
+import ffx.numerics.math.ScalarMathTest;
 import ffx.numerics.math.SquareRootTest;
 import ffx.numerics.math.SummaryStatisticsTest;
 import ffx.numerics.multipole.MultipoleTestSuite;
@@ -63,6 +65,7 @@ import org.junit.runners.Suite.SuiteClasses;
 @RunWith(Suite.class)
 @SuiteClasses({
     BootStrapStatisticsTest.class,
+    ComplexNumberTest.class,
     Double3Test.class,
     DoubleMathTest.class,
     ErfTest.class,
@@ -76,6 +79,7 @@ import org.junit.runners.Suite.SuiteClasses;
     ModifiedBesselTest.class,
     MultipoleTestSuite.class,
     RunningStatisticsTest.class,
+    ScalarMathTest.class,
     SquareRootTest.class,
     SummaryStatisticsTest.class,
     UniformBSplineTest.class,

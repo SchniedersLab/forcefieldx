@@ -37,6 +37,7 @@
 // ******************************************************************************
 package ffx.numerics.math;
 
+import static java.lang.String.format;
 import static org.apache.commons.math3.util.FastMath.PI;
 import static org.apache.commons.math3.util.FastMath.exp;
 
@@ -56,48 +57,82 @@ public class ScalarMath {
   }
 
   /**
-   * b2u
+   * Convert an isotropic B-factor to the mean squared displacement U = B / (8 pi^2).
    *
-   * @param b a double.
-   * @return a double.
+   * @param b The B-factor.
+   * @return The mean squared displacement U.
    */
   public static double b2u(double b) {
     return b / eightPi2;
   }
 
   /**
-   * binomial
+   * The binomial coefficient "n choose k" = n! / (k! (n - k)!).
    *
-   * @param n a long.
-   * @param k a long.
+   * <p>The result is exact whenever it fits in a long, which is more than n .LE. 20 (unlike the
+   * factorials).
+   *
+   * @param n The number of items, which must not be negative.
+   * @param k The number chosen, from 0 to n.
    * @return Returns the binomial of (n,k).
+   * @throws IllegalArgumentException if n is negative or k is not between 0 and n.
+   * @throws ArithmeticException      if the result does not fit in a long.
    */
   public static long binomial(long n, long k) {
-    return factorial(n) / (factorial(n - k) * factorial(k));
+    if (n < 0 || k < 0 || k > n) {
+      throw new IllegalArgumentException(
+          format(" The binomial coefficient of (%d, %d) needs 0 <= k <= n.", n, k));
+    }
+    // The coefficient is symmetric, and the product has fewer terms for the smaller of k and n - k.
+    k = Math.min(k, n - k);
+    long m = n - k;
+    // After step i the result is the binomial of (m + i, i), so each step is exact.
+    long result = 1;
+    for (long i = 1; i <= k; i++) {
+      // result * (m + i) / i, with the common factor divided out first to delay any overflow.
+      long divisor = gcd(result, i);
+      result = Math.multiplyExact(result / divisor, (m + i) / (i / divisor));
+    }
+    return result;
+  }
+
+  private static long gcd(long a, long b) {
+    while (b != 0) {
+      long t = a % b;
+      a = b;
+      b = t;
+    }
+    return a;
   }
 
   /**
-   * Returns n!! Precondition: n .GE. -1 Returning 1 for -1 input is analogous to Maple behavior.
+   * Returns n!! = n * (n - 2) * (n - 4) ... Precondition: n .GE. -1 Returning 1 for -1 input is
+   * analogous to Maple behavior. The result fits in a long for n .LE. 33.
    *
    * @param n long.
    * @return Returns the n!!.
+   * @throws RuntimeException    if n is less than -1.
+   * @throws ArithmeticException if the result does not fit in a long.
    */
   public static long doubleFactorial(long n) {
     if (n < -1) {
       throw new RuntimeException("Underflow error in doubleFactorial");
-    } else if (n == -1 || n == 0 || n == 1) {
-      return 1;
-    } else {
-      return n * doubleFactorial(n - 2);
     }
+    long result = 1;
+    for (long i = n; i > 1; i -= 2) {
+      result = Math.multiplyExact(result, i);
+    }
+    return result;
   }
 
   /**
    * Returns n! <br> Precondition: n .GE. 0 and n .LE. 20 <br> Max long = 9223372036854775807 <br>
-   * 20! = 2432902008176640000 is ok. <br> 21! returns an overflow: -4249290049419214848
+   * 20! = 2432902008176640000 is ok. <br> 21! does not fit in a long, so a RuntimeException is
+   * thrown for n .GT. 20 (and for n .LT. 0).
    *
    * @param n long.
    * @return Returns n!.
+   * @throws RuntimeException if n is negative or greater than 20.
    */
   public static long factorial(long n) {
     if (n < 0) {
@@ -114,6 +149,8 @@ public class ScalarMath {
   /**
    * Compute 1.0 / (1.0 + exp(x)).
    *
+   * <p>This is 0.0 when exp(x) overflows (x .GT. 709.78) and 1.0 for large negative x.
+   *
    * @param x Input.
    * @return Returns 1.0 / (1.0 + exp(x)).
    */
@@ -124,16 +161,22 @@ public class ScalarMath {
   /**
    * This is an atypical mod function used by crystallography methods.
    *
-   * <p>mod
+   * <p>The result is a % b, moved to be non-negative, so that 0 .LE. result .LT. b. A negative
+   * value of a that is smaller in magnitude than the rounding of b (for example -1.0e-17 mod 1.0)
+   * gives 0.0, the nearest point of the period, rather than b.
    *
    * @param a Value to mod.
-   * @param b Value to mod by.
-   * @return Positive a % b.
+   * @param b Value to mod by, which must be positive.
+   * @return Positive a % b, in the range 0 .LE. result .LT. b.
    */
   public static double mod(double a, double b) {
     var res = a % b;
     if (res < 0.0) {
       res += b;
+      if (res >= b) {
+        // Adding b to a tiny negative number rounded up to b.
+        res = 0.0;
+      }
     }
     return res;
   }
@@ -142,8 +185,8 @@ public class ScalarMath {
    * This is an atypical mod function used by crystallography methods.
    *
    * @param a an int.
-   * @param b an int.
-   * @return an int.
+   * @param b an int, which must be positive.
+   * @return a % b, in the range 0 .LE. result .LT. b.
    */
   public static int mod(int a, int b) {
     int res = a % b;
@@ -167,14 +210,18 @@ public class ScalarMath {
     var range = ub - lb;
     value = mod(value, range);
     value += lb;
+    if (value >= ub) {
+      // Adding lb to a value just below the range rounded up to the upper bound, which is lb.
+      value = lb;
+    }
     return value;
   }
 
   /**
-   * u2b
+   * Convert a mean squared displacement U to an isotropic B-factor B = 8 pi^2 U.
    *
-   * @param u a double.
-   * @return a double.
+   * @param u The mean squared displacement U.
+   * @return The B-factor.
    */
   public static double u2b(double u) {
     return u * eightPi2;
@@ -182,10 +229,13 @@ public class ScalarMath {
 
   /**
    * quadForm returns the scalar result of v * M * v^t
-   * where v is 3 member vector and M is a 3x3 matrix.
+   * where v is 3 member vector and M is a symmetric 3x3 matrix.
+   *
+   * <p>Only the upper triangle of the matrix is used (its off-diagonal terms count twice), so the
+   * result is only v * M * v^t if the matrix is symmetric.
    *
    * @param v   a 1x3 vector.
-   * @param mat a 3x3 matrix.
+   * @param mat a symmetric 3x3 matrix.
    * @return the result of v * M * v^t.
    */
   public static double quadForm(double[] v, double[][] mat) {
@@ -195,23 +245,41 @@ public class ScalarMath {
   }
 
   /**
-   * Reflect proposed angles to be within 0 and 180 degrees.
+   * Reflect proposed angles to be within 0 and 180 degrees (0 and pi radians).
+   *
+   * <p>An angle that is already in this range is returned unchanged, and otherwise it is reflected
+   * at 0 and at pi, so that the result is a triangle wave of the angle with a period of 2 pi.
    *
    * @param angle Proposed angle in radians.
    * @return value of mirrored angle in radians.
    */
   public static double mirrorRadians(double angle) {
-    double angleDegrees = angle * 180 / PI;
-    return mirrorDegrees(angleDegrees) * PI / 180;
+    if (angle > 2.0 * PI || angle < -PI) {
+      // Reflect more than once: move the angle into the range 0 to 2 pi first.
+      angle = mod(angle, 2.0 * PI);
+    }
+    if (angle > PI) {
+      angle = PI - (angle - PI);
+    } else if (angle < 0.0) {
+      angle = 0.0 - angle;
+    }
+    return angle;
   }
 
   /**
    * Reflect proposed angles to be within 0 and 180 degrees.
    *
-   * @param angle Proposed angle in radians.
-   * @return value of mirrored angle in radians.
+   * <p>An angle that is already in this range is returned unchanged, and otherwise it is reflected
+   * at 0 and at 180, so that the result is a triangle wave of the angle with a period of 360.
+   *
+   * @param angle Proposed angle in degrees.
+   * @return value of mirrored angle in degrees.
    */
   public static double mirrorDegrees(double angle) {
+    if (angle > 360.0 || angle < -180.0) {
+      // Reflect more than once: move the angle into the range 0 to 360 first.
+      angle = mod(angle, 360.0);
+    }
     if (angle > 180.0) {
       angle = 180.0 - (angle - 180.0);
     } else if (angle < 0.0) {

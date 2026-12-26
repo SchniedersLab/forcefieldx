@@ -45,7 +45,8 @@ import static org.apache.commons.math3.util.FastMath.sinh;
 import org.apache.commons.math3.util.FastMath;
 
 /**
- * ComplexNumber class.
+ * A mutable complex number. Methods that end in "IP" change this number in place, and the others
+ * return a new ComplexNumber and leave this one (and any argument) unchanged.
  *
  * @author Timothy D. Fenn
  * @since 1.0
@@ -56,16 +57,16 @@ public class ComplexNumber {
   private double im;
 
   /**
-   * Constructor for ComplexNumber.
+   * Constructs the complex number 0 + 0i.
    */
   public ComplexNumber() {
   }
 
   /**
-   * Constructor for ComplexNumber.
+   * Constructs the complex number real + imag i.
    *
-   * @param real a double.
-   * @param imag a double.
+   * @param real The real part.
+   * @param imag The imaginary part.
    */
   public ComplexNumber(double real, double imag) {
     re = real;
@@ -75,9 +76,9 @@ public class ComplexNumber {
   /**
    * Static version of phaseShift.
    *
-   * @param a a {@link ComplexNumber} object.
-   * @param s a double.
-   * @return a {@link ComplexNumber} object.
+   * @param a The complex number to shift.
+   * @param s The phase shift in radians.
+   * @return A new complex number a * exp(i s).
    */
   public static ComplexNumber phaseShift(ComplexNumber a, double s) {
     ComplexNumber sc = new ComplexNumber(FastMath.cos(s), FastMath.sin(s));
@@ -85,9 +86,9 @@ public class ComplexNumber {
   }
 
   /**
-   * abs
+   * The magnitude (modulus), which does not overflow or underflow for large or small parts.
    *
-   * @return a double.
+   * @return The magnitude of this number.
    */
   public double abs() {
     return hypot(re, im);
@@ -103,16 +104,16 @@ public class ComplexNumber {
   }
 
   /**
-   * conjugateIP
+   * Replace this number with its conjugate.
    */
   public void conjugateIP() {
     this.im = -this.im;
   }
 
   /**
-   * copy
+   * Set this number to the value of b.
    *
-   * @param b a {@link ComplexNumber} object.
+   * @param b The complex number to copy.
    */
   public void copy(ComplexNumber b) {
     ComplexNumber a = this;
@@ -130,14 +131,25 @@ public class ComplexNumber {
   }
 
   /**
-   * Return a / b.
+   * Return a / b, which is NaN + NaNi if b is zero.
    *
-   * @param b a {@link ComplexNumber} object.
-   * @return a {@link ComplexNumber} object.
+   * <p>This uses Smith's algorithm, which divides by the larger of the real and imaginary parts of
+   * b rather than forming the squared magnitude of b, so it does not overflow or underflow for
+   * numbers with a magnitude beyond about 1e154 or below 1e-154.
+   *
+   * @param b The divisor.
+   * @return A new complex number this / b.
    */
   public ComplexNumber divides(ComplexNumber b) {
     ComplexNumber a = this;
-    return a.times(b.reciprocal());
+    if (FastMath.abs(b.re) >= FastMath.abs(b.im)) {
+      var r = b.im / b.re;
+      var den = b.re + b.im * r;
+      return new ComplexNumber((a.re + a.im * r) / den, (a.im - a.re * r) / den);
+    }
+    var r = b.re / b.im;
+    var den = b.re * r + b.im;
+    return new ComplexNumber((a.re * r + a.im) / den, (a.im * r - a.re) / den);
   }
 
   /**
@@ -146,23 +158,23 @@ public class ComplexNumber {
    * @return a {@link ComplexNumber} object.
    */
   public ComplexNumber exp() {
-    return new ComplexNumber(
-        FastMath.exp(re) * FastMath.cos(im), FastMath.exp(re) * FastMath.sin(im));
+    var scale = FastMath.exp(re);
+    return new ComplexNumber(scale * FastMath.cos(im), scale * FastMath.sin(im));
   }
 
   /**
-   * im
+   * The imaginary part.
    *
-   * @return a double.
+   * @return The imaginary part.
    */
   public double im() {
     return im;
   }
 
   /**
-   * im
+   * Set the imaginary part.
    *
-   * @param im a double.
+   * @param im The new imaginary part.
    */
   public void im(double im) {
     this.im = im;
@@ -182,9 +194,9 @@ public class ComplexNumber {
   }
 
   /**
-   * minusIP
+   * Replace this number with (this - b).
    *
-   * @param b a {@link ComplexNumber} object.
+   * @param b The number to subtract.
    */
   public void minusIP(ComplexNumber b) {
     ComplexNumber a = this;
@@ -193,19 +205,19 @@ public class ComplexNumber {
   }
 
   /**
-   * phase
+   * The phase (argument) of this number.
    *
-   * @return a double.
+   * @return The phase in radians, in the range -pi to pi (0 for zero).
    */
   public double phase() {
     return atan2(im, re);
   }
 
   /**
-   * phaseShift
+   * Shift the phase of this number.
    *
-   * @param s a double.
-   * @return a {@link ComplexNumber} object.
+   * @param s The phase shift in radians.
+   * @return A new complex number this * exp(i s).
    */
   public ComplexNumber phaseShift(double s) {
     ComplexNumber sc = new ComplexNumber(FastMath.cos(s), FastMath.sin(s));
@@ -213,9 +225,9 @@ public class ComplexNumber {
   }
 
   /**
-   * phaseShiftIP
+   * Replace this number with this * exp(i s).
    *
-   * @param s a double.
+   * @param s The phase shift in radians.
    */
   public void phaseShiftIP(double s) {
     ComplexNumber a = this;
@@ -241,9 +253,9 @@ public class ComplexNumber {
   }
 
   /**
-   * plusIP
+   * Replace this number with (this + b).
    *
-   * @param b a {@link ComplexNumber} object.
+   * @param b The number to add.
    */
   public void plusIP(ComplexNumber b) {
     ComplexNumber a = this;
@@ -252,42 +264,59 @@ public class ComplexNumber {
   }
 
   /**
-   * re
+   * The real part.
    *
-   * @return a double.
+   * @return The real part.
    */
   public double re() {
     return re;
   }
 
   /**
-   * re
+   * Set the real part.
    *
-   * @param re a double.
+   * @param re The new real part.
    */
   public void re(double re) {
     this.re = re;
   }
 
   /**
-   * Return a new Complex object whose value is the reciprocal of this.
+   * Return a new Complex object whose value is the reciprocal of this, which is NaN + NaNi if this
+   * is zero.
    *
-   * @return a {@link ComplexNumber} object.
+   * <p>The reciprocal is computed by scaling with the larger of the real and imaginary parts, as in
+   * {@link #divides}, so it does not overflow or underflow for numbers with a magnitude beyond
+   * about 1e154 or below 1e-154.
+   *
+   * @return A new complex number 1 / this.
    */
   public ComplexNumber reciprocal() {
-    var scale = re * re + im * im;
-    var iScale = 1.0 / scale;
-    return new ComplexNumber(re * iScale, -im * iScale);
+    if (FastMath.abs(re) >= FastMath.abs(im)) {
+      var r = im / re;
+      var den = re + im * r;
+      return new ComplexNumber(1.0 / den, -r / den);
+    }
+    var r = re / im;
+    var den = re * r + im;
+    return new ComplexNumber(r / den, -1.0 / den);
   }
 
   /**
-   * reciprocalIP
+   * Replace this number with its reciprocal (NaN + NaNi if this is zero).
    */
   public void reciprocalIP() {
-    var scale = re * re + im * im;
-    var iScale = 1.0 / scale;
-    re *= iScale;
-    im *= -iScale;
+    if (FastMath.abs(re) >= FastMath.abs(im)) {
+      var r = im / re;
+      var den = re + im * r;
+      re = 1.0 / den;
+      im = -r / den;
+    } else {
+      var r = re / im;
+      var den = re * r + im;
+      re = r / den;
+      im = -1.0 / den;
+    }
   }
 
   /**
@@ -302,9 +331,17 @@ public class ComplexNumber {
   /**
    * Return a new Complex object whose value is the complex tangent of this.
    *
-   * @return a {@link ComplexNumber} object.
+   * <p>For |im| greater than 20, tan(x + iy) is i sign(y) to within rounding (its real part is
+   * 2 exp(-2|y|) sin(2x), less than 1e-17), which the quotient of sin and cos would not give for
+   * |y| beyond about 355 because both overflow.
+   *
+   * @return A new complex number tan(this).
    */
   public ComplexNumber tan() {
+    if (FastMath.abs(im) > 20.0) {
+      var t = FastMath.exp(-2.0 * FastMath.abs(im));
+      return new ComplexNumber(2.0 * t * FastMath.sin(2.0 * re), FastMath.copySign(1.0, im));
+    }
     return sin().divides(cos());
   }
 
@@ -324,17 +361,17 @@ public class ComplexNumber {
   /**
    * Return a new object whose value is (this * alpha).
    *
-   * @param alpha a double.
-   * @return a {@link ComplexNumber} object.
+   * @param alpha The real factor.
+   * @return A new complex number this * alpha.
    */
   public ComplexNumber times(double alpha) {
     return new ComplexNumber(alpha * re, alpha * im);
   }
 
   /**
-   * timesIP
+   * Replace this number with (this * b).
    *
-   * @param b a {@link ComplexNumber} object.
+   * @param b The number to multiply by.
    */
   public void timesIP(ComplexNumber b) {
     ComplexNumber a = this;
@@ -345,9 +382,9 @@ public class ComplexNumber {
   }
 
   /**
-   * timesIP
+   * Replace this number with (this * alpha).
    *
-   * @param alpha a double.
+   * @param alpha The real factor.
    */
   public void timesIP(double alpha) {
     ComplexNumber a = this;
