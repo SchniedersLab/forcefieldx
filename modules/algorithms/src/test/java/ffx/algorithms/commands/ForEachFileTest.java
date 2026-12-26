@@ -39,8 +39,11 @@ package ffx.algorithms.commands;
 
 import static org.junit.Assert.assertEquals;
 
+import ffx.algorithms.cli.AlgorithmsCommand;
+import ffx.numerics.Potential;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.TreeSet;
 import org.junit.Rule;
@@ -141,5 +144,53 @@ public class ForEachFileTest {
     assertEquals("a/out.2.csv", ForEachFile.csvPathForRank("a/out.csv", 4, 2).toString());
     assertEquals("out.2", ForEachFile.csvPathForRank("out", 4, 2).toString());
     assertEquals("a.b/out.1", ForEachFile.csvPathForRank("a.b/out", 4, 1).toString());
+  }
+
+  /** A Potential that only counts calls to destroy (all other methods are unsupported). */
+  private static Potential countingPotential(int[] destroyed, boolean fail) {
+    return (Potential) Proxy.newProxyInstance(Potential.class.getClassLoader(), new Class<?>[] {Potential.class},
+        (proxy, method, args) -> {
+          switch (method.getName()) {
+            case "destroy":
+              destroyed[0]++;
+              if (fail) {
+                throw new IllegalStateException("destroy failed");
+              }
+              return true;
+            case "toString":
+              return "countingPotential";
+            case "hashCode":
+              return System.identityHashCode(proxy);
+            case "equals":
+              return proxy == args[0];
+            default:
+              throw new UnsupportedOperationException(method.getName());
+          }
+        });
+  }
+
+  private static AlgorithmsCommand commandWith(Potential potential) {
+    return new AlgorithmsCommand(new String[0]) {
+      @Override
+      public List<Potential> getPotentials() {
+        return List.of(potential);
+      }
+    };
+  }
+
+  /**
+   * The potentials of each command run by ForEachFile (and so any machine learning model on the GPU)
+   * are destroyed once the command is finished, and a failure to do so never stops the loop.
+   */
+  @Test
+  public void testReleasePotentials() {
+    int[] destroyed = {0};
+    ForEachFile.releasePotentials(commandWith(countingPotential(destroyed, false)));
+    assertEquals(1, destroyed[0]);
+
+    // A command that could not be created, and a potential that fails to be destroyed, are tolerated.
+    ForEachFile.releasePotentials(null);
+    ForEachFile.releasePotentials(commandWith(countingPotential(destroyed, true)));
+    assertEquals(2, destroyed[0]);
   }
 }

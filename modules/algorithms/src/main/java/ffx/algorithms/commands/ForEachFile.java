@@ -45,6 +45,7 @@ import edu.rit.pj.WorkerTeam;
 import ffx.algorithms.cli.AlgorithmsCommand;
 import ffx.numerics.Potential;
 import ffx.potential.Utilities;
+import ffx.potential.cli.PotentialCommand;
 import ffx.utilities.FFXCommand;
 import ffx.utilities.FFXBinding;
 import ffx.utilities.FileUtils;
@@ -518,9 +519,10 @@ public class ForEachFile extends AlgorithmsCommand {
           binding.setVariable("baseDir", file.getAbsoluteFile().getParentFile());
         }
 
+        FFXCommand command = null;
         try {
           // Create a new instance of the script and run it.
-          FFXCommand command = script.getDeclaredConstructor().newInstance();
+          command = script.getDeclaredConstructor().newInstance();
           command.setBinding(binding);
           command.run();
           succeeded.add(path);
@@ -536,8 +538,33 @@ public class ForEachFile extends AlgorithmsCommand {
             logger.info(e.toString());
             logger.info(Utilities.stackTraceToString(e));
           }
+        } finally {
+          // Free the worker threads, native memory and any GPU-resident machine learning model held by
+          // this file's potentials before the next file starts.
+          releasePotentials(command);
         }
       }
+    }
+  }
+
+  /**
+   * Release the resources held by the potentials of a command that has finished (or failed).
+   * <p>
+   * A command run directly from the shell is cleaned up by the shell, but a command run by
+   * ForEachFile is not, so without this each file would leave its force field energy, its thread
+   * pools and, for a machine learning potential, its model on the GPU.
+   *
+   * @param command The command that was run, or {@code null} if it could not be created.
+   */
+  static void releasePotentials(FFXCommand command) {
+    try {
+      if (command instanceof AlgorithmsCommand algorithmsCommand) {
+        algorithmsCommand.destroyPotentials();
+      } else if (command instanceof PotentialCommand potentialCommand) {
+        potentialCommand.destroyPotentials();
+      }
+    } catch (Exception e) {
+      logger.warning(format(" Unable to release the resources of %s: %s", command, e));
     }
   }
 
