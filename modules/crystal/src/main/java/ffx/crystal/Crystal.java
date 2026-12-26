@@ -52,9 +52,6 @@ import java.util.logging.Logger;
 import static ffx.crystal.SpaceGroupDefinitions.spaceGroupFactory;
 import static ffx.numerics.math.DoubleMath.dot;
 import static ffx.numerics.math.DoubleMath.length;
-import static ffx.numerics.math.MatrixMath.mat3Mat3Multiply;
-import static ffx.numerics.math.MatrixMath.mat3SymVec6;
-import static ffx.numerics.math.MatrixMath.mat3Transpose;
 import static ffx.numerics.math.ScalarMath.mod;
 import static ffx.utilities.Constants.AVOGADRO;
 import static ffx.utilities.PropertyGroup.UnitCellAndSpaceGroup;
@@ -747,58 +744,6 @@ public class Crystal {
       mateZ[i] = xc * rotmat[0][2] + yc * rotmat[1][2] + zc * rotmat[2][2];
     }
 
-  }
-
-  /**
-   * averageTensor
-   *
-   * @param m an array of double.
-   * @param r an array of double.
-   */
-  public void averageTensor(double[][] m, double[][] r) {
-    int n = spaceGroup.symOps.size();
-    for (int i = 0; i < n; i++) {
-      SymOp symop = spaceGroup.symOps.get(i);
-      double[][] rot = symop.rot;
-      double[][] rt = mat3Transpose(rot);
-      double[][] rmrt = mat3Mat3Multiply(mat3Mat3Multiply(rot, m), rt);
-      for (int j = 0; j < 3; j++) {
-        for (int k = 0; k < 3; k++) {
-          r[j][k] += rmrt[j][k];
-        }
-      }
-    }
-    for (int j = 0; j < 3; j++) {
-      for (int k = 0; k < 3; k++) {
-        r[j][k] /= 6.0;
-      }
-    }
-  }
-
-  /**
-   * averageTensor
-   *
-   * @param v an array of double.
-   * @param r an array of double.
-   */
-  public void averageTensor(double[] v, double[][] r) {
-    int n = spaceGroup.symOps.size();
-    for (int i = 0; i < n; i++) {
-      SymOp symop = spaceGroup.symOps.get(i);
-      double[][] rot = symop.rot;
-      double[][] rt = mat3Transpose(rot);
-      double[][] rmrt = mat3Mat3Multiply(mat3SymVec6(rot, v), rt);
-      for (int j = 0; j < 3; j++) {
-        for (int k = 0; k < 3; k++) {
-          r[j][k] += rmrt[j][k];
-        }
-      }
-    }
-    for (int j = 0; j < 3; j++) {
-      for (int k = 0; k < 3; k++) {
-        r[j][k] /= 6.0;
-      }
-    }
   }
 
   /**
