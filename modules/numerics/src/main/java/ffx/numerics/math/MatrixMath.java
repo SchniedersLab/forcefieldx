@@ -278,13 +278,13 @@ public final class MatrixMath {
      */
     public static double[][] mat3Transpose(double[][] m, double[][] output) {
         double m00 = m[0][0];
-        double m01 = m[1][0];
-        double m02 = m[2][0];
-        double m10 = m[0][1];
+        double m10 = m[1][0];
+        double m20 = m[2][0];
+        double m01 = m[0][1];
         double m11 = m[1][1];
-        double m12 = m[2][1];
-        double m20 = m[0][2];
-        double m21 = m[1][2];
+        double m21 = m[2][1];
+        double m02 = m[0][2];
+        double m12 = m[1][2];
         double m22 = m[2][2];
         output[0][0] = m00;
         output[0][1] = m10;

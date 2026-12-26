@@ -42,6 +42,7 @@ import ffx.numerics.fft.FFTTestSuite;
 import ffx.numerics.func1d.QuasiLinearSwitchTest;
 import ffx.numerics.integrate.Integrate1DTest;
 import ffx.numerics.integrate.IntegrationTest;
+import ffx.numerics.math.MatrixMathTest;
 import ffx.numerics.math.SquareRootTest;
 import ffx.numerics.multipole.MultipoleTestSuite;
 import ffx.numerics.special.ErfTest;
@@ -59,6 +60,7 @@ import org.junit.runners.Suite.SuiteClasses;
     Integrate1DTest.class,
     IntegrationTest.class,
     MBARHarmonicOscillatorsTest.class,
+    MatrixMathTest.class,
     ModifiedBesselTest.class,
     MultipoleTestSuite.class,
     SquareRootTest.class,
