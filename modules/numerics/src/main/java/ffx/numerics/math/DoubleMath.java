@@ -40,10 +40,7 @@ package ffx.numerics.math;
 import javax.annotation.Nullable;
 
 import static java.lang.String.format;
-import static org.apache.commons.math3.util.FastMath.acos;
 import static org.apache.commons.math3.util.FastMath.atan2;
-import static org.apache.commons.math3.util.FastMath.max;
-import static org.apache.commons.math3.util.FastMath.min;
 import static org.apache.commons.math3.util.FastMath.sqrt;
 
 import java.util.logging.Logger;
@@ -189,6 +186,16 @@ public final class DoubleMath {
    * Finds the dihedral angle formed between 4 atoms, a, b, c, d, via position
    * vectors AB, BC, and CD.
    *
+   * <p>The angle is positive when, looking from b toward c, the bond from c to d is turned
+   * clockwise from the bond from b to a (the IUPAC convention). It is the arctangent of
+   * <code>|BC| AB . (BC x CD)</code> (proportional to the sine) and
+   * <code>(AB x BC) . (BC x CD)</code> (proportional to the cosine). Unlike the arccosine of the
+   * cosine, this is accurate for all angles, including those close to 0 and +/- pi. An exactly
+   * trans dihedral is +pi.
+   *
+   * <p>The angle is not defined if the atoms a, b and c, or b, c and d, are collinear, and is
+   * then 0.
+   *
    * @param ab Position vector AB.
    * @param bc Position vector BC.
    * @param cd Position vector CD.
@@ -197,22 +204,17 @@ public final class DoubleMath {
   public static double dihedralAngle(double[] ab, double[] bc, double[] cd) {
     var t = X(ab, bc);
     var u = X(bc, cd);
-    var rt = dot(t, t);
-    var ru = dot(u, u);
-    var rtu = sqrt(rt * ru);
-    if (rtu != 0.0) {
-      var rcb = length(bc);
-      var cosine = dot(t, u) / rtu;
-      var tu = X(t, u);
-      var sine = dot(bc, tu) / (rcb * rtu);
-      cosine = min(1.0, max(-1.0, cosine));
-      var angle = acos(cosine);
-      if (sine < 0.0) {
-        angle = -angle;
-      }
-      return angle;
+    if (dot(t, t) == 0.0 || dot(u, u) == 0.0) {
+      // Three of the atoms are collinear.
+      return 0.0;
     }
-    return 0;
+    var sine = length(bc) * dot(ab, u);
+    var cosine = dot(t, u);
+    if (sine == 0.0) {
+      // Make a sine of -0.0 positive, so that an exactly trans dihedral is +pi and not -pi.
+      sine = 0.0;
+    }
+    return atan2(sine, cosine);
   }
 
   /**

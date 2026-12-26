@@ -405,6 +405,141 @@ public class FloatMathTest extends FFXTest {
     assertEquals(0.0f, dihedralAngle(new float[] {0.0f, 0.0f, -1.0f}, b, c, new float[] {1.0f, 0.0f, 1.0f}), 0.0f);
   }
 
+  /** Dihedrals of 1e-6 radians (and its supplement) are resolved, which the arccosine of the cosine cannot do. */
+  @Test
+  public void testDihedralAngleOfTinyAnglesAndNearPi() {
+    float[] a = {1.0f, 0.0f, 0.0f};
+    float[] b = {0.0f, 0.0f, 0.0f};
+    float[] c = {0.0f, 0.0f, 1.0f};
+    // The dihedral angle is the angle of d - c in the xy plane, from the x axis of a, so atan2(y, x).
+    for (float y : new float[] {1.0e-2f, 1.0e-3f, 1.0e-4f, 1.0e-5f, 1.0e-6f}) {
+      double atan = Math.atan(y);
+      assertEquals("Dihedral of " + y, atan, dihedralAngle(a, b, c, new float[] {1.0f, y, 1.0f}), 2.5e-7 * y);
+      assertEquals("Dihedral of -" + y, -atan, dihedralAngle(a, b, c, new float[] {1.0f, -y, 1.0f}), 2.5e-7 * y);
+      assertEquals("Dihedral of pi - " + y, PI - atan, dihedralAngle(a, b, c, new float[] {-1.0f, y, 1.0f}), 3.0e-7);
+      assertEquals("Dihedral of -pi + " + y, -PI + atan, dihedralAngle(a, b, c, new float[] {-1.0f, -y, 1.0f}), 3.0e-7);
+    }
+  }
+
+  /** The dihedral angle is accurate to rounding for all angles and orientations. */
+  @Test
+  public void testDihedralAngleIsAccurateForAllAngles() {
+    Random random = new Random(13);
+    double[] angles = {1.0, 0.1, 1.0e-2, 1.0e-3, 1.0e-4, 1.0e-5};
+    for (double magnitude : angles) {
+      for (double theta : new double[] {magnitude, -magnitude, PI - magnitude, -PI + magnitude}) {
+        for (int i = 0; i < 25; i++) {
+          float[][] p = pointsWithDihedral(theta, random);
+          double exact = exactDihedral(p[0], p[1], p[2], p[3]);
+          // The points do have the dihedral angle that was asked for (this also checks the sign).
+          assertEquals("The angle of the points", theta, exact, 1.0e-3 * (magnitude + 1.0e-3));
+          assertEquals("Dihedral of " + theta, exact, dihedralAngle(p[0], p[1], p[2], p[3]), 4.0e-7);
+        }
+      }
+    }
+  }
+
+  /** An exactly trans dihedral is +pi, however the sign of the zero sine comes out. */
+  @Test
+  public void testDihedralAngleOfExactlyTransIsPositivePi() {
+    float[][][] trans = {
+        {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 1.0f}},
+        {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 1.0f}},
+        {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 1.0f}},
+        {{0.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 1.0f}},
+        // Exactly planar and trans, for which the sine is a negative zero.
+        {{2.0f, -2.0f, 2.0f}, {2.0f, -2.0f, 1.0f}, {1.0f, 0.0f, -1.0f}, {2.0f, -2.0f, 0.0f}},
+        {{1.0f, 1.0f, 2.0f}, {1.0f, -2.0f, 2.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, -2.0f, 0.0f}},
+        {{2.0f, 2.0f, 2.0f}, {-1.0f, 2.0f, 2.0f}, {-1.0f, 1.0f, 2.0f}, {-2.0f, -2.0f, 2.0f}},
+        {{1.0f, 1.0f, -2.0f}, {-2.0f, 1.0f, -2.0f}, {1.0f, 0.0f, -2.0f}, {0.0f, -1.0f, -2.0f}},
+        {{0.0f, 2.0f, 0.0f}, {-1.0f, 2.0f, 0.0f}, {0.0f, -2.0f, 2.0f}, {-2.0f, 0.0f, 1.0f}},
+        {{2.0f, 0.0f, -1.0f}, {0.0f, 0.0f, -2.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 2.0f}}
+    };
+    for (float[][] p : trans) {
+      float angle = dihedralAngle(p[0], p[1], p[2], p[3]);
+      assertEquals(PI, angle, 1.0e-6);
+      assertTrue("An exactly trans dihedral is +pi, not -pi.", angle > 0.0f);
+      // The same from the other end, and for the mirror image.
+      assertEquals(PI, dihedralAngle(p[3], p[2], p[1], p[0]), 1.0e-6);
+      assertEquals(PI, dihedralAngle(mirror(p[0]), mirror(p[1]), mirror(p[2]), mirror(p[3])), 1.0e-6);
+    }
+  }
+
+  /** The dihedral angle of collinear atoms is not defined, and is zero. */
+  @Test
+  public void testDihedralAngleOfDegenerateAtomsIsZero() {
+    float[][][] degenerate = {
+        // a, b and c are collinear.
+        {{0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 1.0f}},
+        // b, c and d are collinear.
+        {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 2.0f}},
+        // b and c are the same point.
+        {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}},
+        // a and b are the same point.
+        {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 1.0f}},
+        // c and d are the same point.
+        {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+        // a, b and c are collinear, with a negative zero cosine, which atan2 would turn into pi.
+        {{-1.0f, 0.0f, 1.0f}, {-1.0f, 1.0f, 0.0f}, {-1.0f, -1.0f, 2.0f}, {0.0f, 2.0f, 1.0f}},
+        // a, b and c are collinear (a is c), with a negative zero cosine.
+        {{1.0f, 1.0f, -1.0f}, {-1.0f, -1.0f, 2.0f}, {1.0f, 1.0f, -1.0f}, {1.0f, 0.0f, 0.0f}},
+        // b, c and d are collinear, with a negative zero cosine.
+        {{0.0f, -1.0f, 2.0f}, {1.0f, 2.0f, 1.0f}, {1.0f, 0.0f, 1.0f}, {1.0f, -1.0f, 1.0f}},
+        // b, c and d are collinear (d is b), with a negative zero cosine.
+        {{1.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 2.0f}, {-1.0f, 2.0f, 1.0f}, {0.0f, 0.0f, 2.0f}},
+        // Both sets of three atoms are collinear (a, c and d are the same point), with a negative zero cosine.
+        {{1.0f, -1.0f, 1.0f}, {1.0f, 0.0f, -1.0f}, {1.0f, -1.0f, 1.0f}, {1.0f, -1.0f, 1.0f}}
+    };
+    for (float[][] p : degenerate) {
+      assertEquals(0.0f, dihedralAngle(p[0], p[1], p[2], p[3]), 0.0f);
+    }
+  }
+
+  /** Four points with the dihedral angle theta, in a random orientation. */
+  private static float[][] pointsWithDihedral(double theta, Random random) {
+    float[] b = scale(randomVector(random), 1.5f);
+    float[] c = add(b, scale(normalize(randomVector(random)), 1.2f + random.nextFloat()));
+    float[] axis = normalize(sub(c, b));
+    // A unit vector perpendicular to the axis: the direction of both a and d, before d is rotated.
+    float[] v = randomVector(random);
+    float[] perpendicular = normalize(sub(v, scale(axis, dot(axis, v))));
+    float[] a = add(b, add(scale(perpendicular, 1.5f), scale(axis, -0.3f)));
+    float[] d = add(c, add(rotate(scale(perpendicular, 1.4f), axis, (float) theta), scale(axis, 0.4f)));
+    return new float[][] {a, b, c, d};
+  }
+
+  /** The dihedral angle from the exact vector products of four points of floats. */
+  private static double exactDihedral(float[] a, float[] b, float[] c, float[] d) {
+    MathContext mc = new MathContext(80);
+    BigDecimal[] ab = difference(b, a);
+    BigDecimal[] bc = difference(c, b);
+    BigDecimal[] cd = difference(d, c);
+    BigDecimal[] t = exactCross(ab, bc);
+    BigDecimal[] u = exactCross(bc, cd);
+    // |bc| ab . (bc x cd) is proportional to the sine, and (ab x bc) . (bc x cd) to the cosine.
+    BigDecimal sine = exactDot(bc, bc).sqrt(mc).multiply(exactDot(ab, u));
+    BigDecimal cosine = exactDot(t, u);
+    return Math.atan2(sine.doubleValue(), cosine.doubleValue());
+  }
+
+  private static BigDecimal[] difference(float[] p, float[] q) {
+    return new BigDecimal[] {
+        new BigDecimal(p[0]).subtract(new BigDecimal(q[0])),
+        new BigDecimal(p[1]).subtract(new BigDecimal(q[1])),
+        new BigDecimal(p[2]).subtract(new BigDecimal(q[2]))};
+  }
+
+  private static BigDecimal[] exactCross(BigDecimal[] x, BigDecimal[] y) {
+    return new BigDecimal[] {
+        x[1].multiply(y[2]).subtract(x[2].multiply(y[1])),
+        x[2].multiply(y[0]).subtract(x[0].multiply(y[2])),
+        x[0].multiply(y[1]).subtract(x[1].multiply(y[0]))};
+  }
+
+  private static BigDecimal exactDot(BigDecimal[] x, BigDecimal[] y) {
+    return x[0].multiply(y[0]).add(x[1].multiply(y[1])).add(x[2].multiply(y[2]));
+  }
+
   private static float[] mirror(float[] v) {
     return new float[] {v[0], v[1], -v[2]};
   }
