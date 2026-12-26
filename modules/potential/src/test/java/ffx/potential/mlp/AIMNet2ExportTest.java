@@ -81,10 +81,15 @@ public class AIMNet2ExportTest extends PotentialTest {
 
   // Native AIMNet2-2025 mixed calculator, torch 2.7.1 (aimnet2-reference.json, case "water").
   private static final double WATER_ENERGY_EV = -2078.9042771806676;
-  // Observed Java/DJL versus native: mixed 4e-9 eV and 6e-8 eV/A; full float64 2.5e-6 eV/A (the
-  // difference between the float64 and float32 networks, not runtime noise).
-  private static final double ENERGY_TOLERANCE = 1.0e-7;
-  private static final double FORCE_TOLERANCE = 1.0e-5;
+  // Mixed profile versus the native mixed-precision calculator. The float32 network rounds
+  // differently on different CPUs. Java/DJL agrees with the native result to 4e-9 eV and 6e-8 eV/A
+  // on the machine that made the reference (arm64), while on an older x86 Linux machine the water
+  // energy differs by 2.95e-6 eV/atom. The float64 export differs from the float32 one by 1.5e-6
+  // eV/atom and 2.5e-6 eV/A. These tolerances follow AIMNet2PeriodicTest (energy per atom, forces
+  // for isolated systems); a wiring error changes the energy by 1e-3 eV or more.
+  private static final double ENERGY_TOLERANCE_PER_ATOM = 1.0e-5;
+  private static final double FORCE_TOLERANCE = 2.0e-5;
+  private static final int WATER_ATOMS = 3;
 
   @Test
   public void testWaterEnergyAndForcesTwice() throws Exception {
@@ -161,7 +166,8 @@ public class AIMNet2ExportTest extends PotentialTest {
             assertEquals("Caller grad mode must be restored", gradMode, JniUtils.isGradMode());
             assertTrue("Finite water energy", Double.isFinite(energyEV));
             if ("mixed".equals(precision)) {
-              assertEquals("Water energy (eV)", WATER_ENERGY_EV, energyEV, ENERGY_TOLERANCE);
+              assertEquals("Water energy (eV)", WATER_ENERGY_EV, energyEV,
+                  WATER_ATOMS * ENERGY_TOLERANCE_PER_ATOM);
             }
             double maxForceError = 0.0;
             for (int atom = 0; atom < 3; atom++) {

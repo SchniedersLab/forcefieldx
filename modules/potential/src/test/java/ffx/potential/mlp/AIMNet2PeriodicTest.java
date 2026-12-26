@@ -80,8 +80,11 @@ public class AIMNet2PeriodicTest extends PotentialTest {
 
   // Mixed profile versus the native mixed-precision Python calculator, same torch 2.7.1 (energies
   // in eV, forces in eV/A; the worst observed Java/DJL deviation is given in parentheses).
-  // Energy per atom: (7.8e-7 for the 3-atom triclinic water, 1.9e-7 for periodic ROY).
-  private static final double ENERGY_TOLERANCE_PER_ATOM = 3e-6 * EV_TO_KCAL_PER_MOL;
+  // Energy per atom: (7.8e-7 for the 3-atom triclinic water, 1.9e-7 for periodic ROY on the arm64
+  // machine that made the reference). The float32 network rounds differently on other CPUs: an older
+  // x86 Linux machine differs by 2.95e-6 eV/atom for an isolated water, so this matches the 1e-5
+  // eV/atom used for the mixed MACE export.
+  private static final double ENERGY_TOLERANCE_PER_ATOM = 1e-5 * EV_TO_KCAL_PER_MOL;
   // Energy change between two geometries: (about 2e-5 for periodic ROY).
   private static final double ENERGY_CHANGE_TOLERANCE = 5e-5 * EV_TO_KCAL_PER_MOL;
   // Forces for isolated systems: (4.3e-6).

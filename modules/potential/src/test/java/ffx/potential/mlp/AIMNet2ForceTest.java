@@ -314,9 +314,14 @@ public class AIMNet2ForceTest extends PotentialTest {
           .doubleValue() * EV_TO_KCAL_PER_MOL;
     }
     double expectedEnergy = reference.path("energy_ev").doubleValue() * EV_TO_KCAL_PER_MOL;
-    // Native mixed reference, same torch 2.7.1: observed 4e-9 eV and 6e-8 eV/A.
-    double referenceTolerance = 1.0e-6 * EV_TO_KCAL_PER_MOL;
-    // Self-consistency (repeat evaluations, lambda scaling, cache): deterministic for water.
+    // Native mixed reference, same torch 2.7.1. The float32 network rounds differently on different
+    // CPUs: Java/DJL agrees to 4e-9 eV and 6e-8 eV/A on the machine that made the reference
+    // (arm64), but an older x86 Linux machine differs by 2.95e-6 eV/atom, and the float64 export
+    // differs by 1.5e-6 eV/atom and 2.5e-6 eV/A. The tolerances follow AIMNet2PeriodicTest.
+    double energyTolerance = 3 * 1.0e-5 * EV_TO_KCAL_PER_MOL; // 3 atoms
+    double gradientTolerance = 2.0e-5 * EV_TO_KCAL_PER_MOL;
+    // Self-consistency (repeat evaluations, lambda scaling, cache): deterministic for water on one
+    // machine, so this stays tight.
     double tolerance = 1.0e-8;
     AIMNet2Force force = new AIMNet2Force(atoms(8, 1, 1), null, path,
         Device.cpu(), 0.0);
@@ -326,19 +331,19 @@ public class AIMNet2ForceTest extends PotentialTest {
       assertEquals(0.0, force.getCharge(), 1.0e-12);
       double[] gradient = new double[9];
       double energy = force.energyAndGradient(WATER, gradient);
-      assertEquals(expectedEnergy, energy, referenceTolerance);
-      assertArrayEquals(expectedGradient, gradient, referenceTolerance);
+      assertEquals(expectedEnergy, energy, energyTolerance);
+      assertArrayEquals(expectedGradient, gradient, gradientTolerance);
       assertTrue(force.getGraphBuildNanos() > 0);
       assertTrue(force.getPackingNanos() > 0);
       assertTrue(force.getModelNanos() > 0);
       assertEquals(energy, force.energy(WATER), tolerance);
       double[] mixed = new double[9];
       force.getdEdXdL(mixed);
-      assertArrayEquals(expectedGradient, mixed, referenceTolerance);
+      assertArrayEquals(expectedGradient, mixed, gradientTolerance);
       force.setLambda(0.5);
       assertEquals(0.5 * energy, force.energyAndGradient(WATER, gradient), tolerance);
       for (int i = 0; i < 9; i++) {
-        assertEquals(0.5 * expectedGradient[i], gradient[i], referenceTolerance);
+        assertEquals(0.5 * expectedGradient[i], gradient[i], gradientTolerance);
       }
       assertEquals(energy, force.getdEdL(), tolerance);
       force.setLambda(1);
