@@ -46,16 +46,41 @@ import java.util.Arrays;
  * HilbertCurveTransforms is a class that provides static methods for converting
  * between Hilbert indices and coordinates. This is used in the torsion scan of
  * crystals. This implementation is based on the one in OpenMM, which in turn
- * is based on Rice Universities implementation. GPT4.0 was used to convert
- * the c++ code to Java. The copyright is in the ForceFieldX code base under
- * Licenses/openmm-license/hilbert-curve-license.txt.
+ * is based on Rice Universities implementation. The copyright is in the Force Field X code
+ * base here:
+ * licenses/openmm-license/hilbert-curve-license.txt.
+ *
+ * <p>A Hilbert curve visits every cell of a grid with 2^nBitsPerDim cells along each of nBonds
+ * dimensions exactly once, starting at the origin, with each step moving to a neighboring cell
+ * (one coordinate changes by one). Neighboring indices therefore differ by a single torsion step.
+ * The index is a non-negative signed long, so nBonds * nBitsPerDim is at most {@link #MAX_BITS}.
  */
 public class HilbertCurveTransforms {
+
+  /**
+   * The largest number of bits (the number of dimensions times the bits per dimension) in an index.
+   * The original C code uses 64 unsigned bits; here the index is a non-negative signed long.
+   */
+  public static final int MAX_BITS = 63;
 
   private HilbertCurveTransforms() {
     // Prevent instantiation
   }
 
+  /**
+   * Advance the rotation of the Hilbert curve template to the next sub-cube.
+   *
+   * <p>This is {@code rotation = (rotation + 1 + ffs(bits)) % nDims}, where {@code ffs} is the (1-based)
+   * position of the lowest set bit of the low {@code nDims - 1} bits of {@code bits}, or 0 if there is none.
+   * The original C macro writes the increment as {@code if (++rotation >= nDims)}; omitting it
+   * (an earlier version of this port did) still gives a bijection, but the curve is no longer
+   * continuous and does not start at the origin.
+   *
+   * @param rotation The current rotation.
+   * @param nDims    The number of dimensions.
+   * @param bits     The bits of the current sub-cube.
+   * @return The new rotation, in the range 0 to nDims - 1.
+   */
   private static int adjust_rotation(int rotation, int nDims, int bits) {
     long nd1Ones = (ones(nDims) >> 1);
     bits &= (int) (-bits & nd1Ones);
@@ -63,10 +88,24 @@ public class HilbertCurveTransforms {
       bits >>= 1;
       ++rotation;
     }
-    if (rotation >= nDims) {
+    if (++rotation >= nDims) {
       rotation -= nDims;
     }
     return rotation;
+  }
+
+  /**
+   * The index and the coordinates are signed longs, so at most 63 bits can be used.
+   *
+   * @param nBonds      Number of bonds (dimensions).
+   * @param nBitsPerDim Number of bits per dimension.
+   */
+  private static void checkSize(int nBonds, int nBitsPerDim) {
+    if (nBonds < 1 || nBitsPerDim < 1 || (long) nBonds * nBitsPerDim > MAX_BITS) {
+      throw new IllegalArgumentException(
+          "The number of bonds and bits per bond must be positive with a product of at most " + MAX_BITS
+              + ", but nBonds = " + nBonds + " and nBitsPerDim = " + nBitsPerDim + ".");
+    }
   }
 
   private static long ones(int k) {
@@ -126,12 +165,18 @@ public class HilbertCurveTransforms {
   /**
    * Convert a Hilbert index to coordinates.
    *
-   * @param nBonds      Number of bonds.
-   * @param nBitsPerDim Number of bits per dimension.
+   * <p>Index 0 is the origin, and consecutive indices differ by exactly one in exactly one coordinate.
+   * An index in the range 0 to 2^(nBonds * nBitsPerDim) - 1 gives each coordinate in the range 0 to
+   * 2^nBitsPerDim - 1; the result for an index outside of this range is not meaningful.
+   *
+   * @param nBonds      Number of bonds (dimensions), at least 1.
+   * @param nBitsPerDim Number of bits per dimension, at least 1. The product with nBonds can be at most {@link #MAX_BITS}.
    * @param index       Hilbert index.
    * @return Coordinates.
+   * @throws IllegalArgumentException If the number of bonds or bits is not positive, or their product is too large.
    */
   public static long[] hilbertIndexToCoordinates(int nBonds, int nBitsPerDim, long index) {
+    checkSize(nBonds, nBitsPerDim);
     long[] coord = new long[nBonds];
 
     if (nBonds > 1) {
@@ -142,7 +187,6 @@ public class HilbertCurveTransforms {
       if (nBitsPerDim > 1) {
         int nDimsBits = nBonds * nBitsPerDim;
         int ndOnes = (int) ones(nBonds);
-        int nd1Ones = ndOnes >> 1;
         int b = nDimsBits;
         int rotation = 0;
         int flipBit = 0;
@@ -177,7 +221,26 @@ public class HilbertCurveTransforms {
     return coord;
   }
 
-  private static long coordinatesToHilbertIndex(int nDims, int nBits, long[] coord) {
+  /**
+   * Convert coordinates to a Hilbert index; the inverse of {@link #hilbertIndexToCoordinates}.
+   *
+   * @param nDims Number of dimensions (bonds), at least 1.
+   * @param nBits Number of bits per dimension, at least 1. The product with nDims can be at most {@link #MAX_BITS}.
+   * @param coord The nDims coordinates, each in the range 0 to 2^nBits - 1.
+   * @return The Hilbert index.
+   * @throws IllegalArgumentException If the sizes are invalid, there are not nDims coordinates, or a coordinate is out of range.
+   */
+  public static long coordinatesToHilbertIndex(int nDims, int nBits, long[] coord) {
+    checkSize(nDims, nBits);
+    if (coord.length != nDims) {
+      throw new IllegalArgumentException("Expected " + nDims + " coordinates, but received " + coord.length + ".");
+    }
+    for (int d = 0; d < nDims; d++) {
+      // The unsigned shift is zero only if 0 <= coord[d] < 2^nBits, which is not a problem for nBits up to 63.
+      if (coord[d] >>> nBits != 0) {
+        throw new IllegalArgumentException("Coordinate " + d + " = " + coord[d] + " is not in the range 0 to 2^" + nBits + " - 1.");
+      }
+    }
     long index;
     if (nDims > 1) {
       int nDimsBits = nDims * nBits;
@@ -189,7 +252,6 @@ public class HilbertCurveTransforms {
 
       if (nBits > 1) {
         long ndOnes = ones(nDims);
-        long nd1Ones = ndOnes >> 1;
         int b = nDimsBits;
         int rotation = 0;
         long flipBit = 0;

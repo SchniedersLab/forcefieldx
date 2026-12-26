@@ -48,6 +48,7 @@ import ffx.numerics.math.Double3Test;
 import ffx.numerics.math.DoubleMathTest;
 import ffx.numerics.math.Float3Test;
 import ffx.numerics.math.FloatMathTest;
+import ffx.numerics.math.HilbertCurveTransformsTest;
 import ffx.numerics.math.MatrixMathTest;
 import ffx.numerics.math.RunningStatisticsTest;
 import ffx.numerics.math.ScalarMathTest;
@@ -72,6 +73,7 @@ import org.junit.runners.Suite.SuiteClasses;
     Float3Test.class,
     FloatMathTest.class,
     FFTTestSuite.class,
+    HilbertCurveTransformsTest.class,
     Integrate1DTest.class,
     IntegrationTest.class,
     MBARHarmonicOscillatorsTest.class,
