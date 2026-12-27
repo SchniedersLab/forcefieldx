@@ -51,6 +51,7 @@ import ffx.openmm.State;
 import ffx.openmm.StringArray;
 import ffx.potential.bonded.Atom;
 import ffx.potential.parameters.ForceField;
+import ffx.potential.utils.DeviceSelection;
 
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -70,7 +71,6 @@ import static ffx.potential.ForceFieldEnergy.DEFAULT_CONSTRAINT_TOLERANCE;
 import static ffx.potential.Platform.OMM;
 import static ffx.potential.Platform.OMM_CUDA;
 import static ffx.potential.Platform.OMM_OPENCL;
-import static ffx.potential.openmm.OpenMMEnergy.getDefaultDevice;
 import static ffx.potential.openmm.OpenMMIntegrator.createIntegrator;
 import static java.lang.String.format;
 
@@ -427,7 +427,7 @@ public class OpenMMContext extends Context {
     Platform openMMPlatform;
     if (cuda && (requestedPlatform == OMM_CUDA || requestedPlatform == OMM)) {
       // CUDA
-      int defaultDevice = getDefaultDevice(forceField.getProperties());
+      int defaultDevice = DeviceSelection.cudaDevice(forceField.getProperties());
       openMMPlatform = new Platform("CUDA");
       // CUDA_DEVICE is deprecated; use DeviceIndex.
       int deviceID = forceField.getInteger("CUDA_DEVICE", defaultDevice);
@@ -439,7 +439,7 @@ public class OpenMMContext extends Context {
       logger.info(format(" Platform: %s (Device Index %d)", name, deviceID));
     } else if (opencl && (requestedPlatform == OMM_OPENCL || requestedPlatform == OMM)) {
       // OpenCL
-      int defaultDevice = getDefaultDevice(forceField.getProperties());
+      int defaultDevice = DeviceSelection.openCLDevice(forceField.getProperties());
       openMMPlatform = new Platform("OpenCL");
       int deviceID = forceField.getInteger("DeviceIndex", defaultDevice);
       String deviceIDString = Integer.toString(deviceID);

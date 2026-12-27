@@ -40,11 +40,13 @@ package ffx.potential.mlp;
 import ai.djl.Device;
 import ai.djl.engine.Engine;
 import ffx.potential.parameters.ForceField;
+import ffx.potential.utils.DeviceSelection;
 import org.apache.commons.configuration2.CompositeConfiguration;
 
 import javax.annotation.Nullable;
 import java.util.Set;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 
 /**
  * Resolution, validation and verification of the execution device (CPU, CUDA, MPS) shared by all
@@ -60,6 +62,10 @@ import java.util.logging.Logger;
  * The same chain applies to every model (MACE, UMA, AIMNet2); a device passed explicitly to a
  * constructor or command-line option overrides it. The value {@code auto} selects CUDA when at
  * least one CUDA device is visible to DJL, and CPU otherwise.
+ * <p>
+ * When CUDA is requested without an index ({@code cuda}, {@code gpu} or {@code auto}), each process
+ * of a Parallel Java job uses the visible device chosen by {@link DeviceSelection}. An explicit index
+ * such as {@code cuda:1} is always used as given, by every process.
  *
  * @author Michael J. Schnieders
  * @since 26.0
@@ -97,7 +103,8 @@ public final class MLPDevice {
    *   <li>{@code "auto"} &rarr; CUDA if a CUDA device is visible, otherwise CPU</li>
    *   <li>{@code "mps"}, {@code "metal"} &rarr; {@code Device.of("mps", -1)} (Apple Silicon GPU)</li>
    *   <li>{@code "mps:0"}, {@code "mps:1"} &rarr; {@code Device.of("mps", id)}</li>
-   *   <li>{@code "cuda"}, {@code "gpu"} &rarr; {@code Device.of("gpu", -1)} (or default GPU)</li>
+   *   <li>{@code "cuda"}, {@code "gpu"} &rarr; {@code Device.of("gpu", -1)}; {@link #validate}
+   *   replaces the -1 with the CUDA device assigned to this process</li>
    *   <li>{@code "cuda:0"}, {@code "gpu:0"} &rarr; {@code Device.of("gpu", id)}</li>
    * </ul>
    *
@@ -221,11 +228,13 @@ public final class MLPDevice {
 
   /**
    * Check a requested device against what a model supports and what is visible, and normalize it.
+   * A CUDA device without an index is given the index assigned to this process (see the class
+   * description).
    *
    * @param requested Requested device, or {@code null} to use {@link #resolveDevice()}.
    * @param supported Device types the model supports (see {@link #CPU_AND_CUDA}).
    * @param model     Model name, for error messages.
-   * @return The normalized device ({@code cuda} mapped to {@code gpu}).
+   * @return The normalized device ({@code cuda} mapped to {@code gpu}, always with an index).
    * @throws IllegalArgumentException if the type is unsupported, the index is invalid, or CUDA is
    *                                  requested but unavailable.
    */
@@ -254,6 +263,9 @@ public final class MLPDevice {
       if (id >= count) {
         throw new IllegalArgumentException(model + " was asked to use " + device + " but only "
             + count + " CUDA device(s) are visible to DJL.");
+      }
+      if (id < 0) {
+        id = DeviceSelection.deviceForProcess(IntStream.range(0, count).toArray());
       }
       return Device.of("gpu", id);
     }

@@ -53,6 +53,7 @@ import ffx.crystal.Crystal;
 import ffx.potential.bonded.Atom;
 import ffx.potential.bonded.LambdaInterface;
 import ffx.potential.parameters.ForceField;
+import ffx.potential.utils.DeviceSelection;
 
 import javax.annotation.Nullable;
 import java.io.Closeable;
@@ -444,7 +445,8 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
         "",
         " MLP Force: " + getModelName(),
         "  Device: " + MLPDevice.describe(device)
-            + ("default".equals(deviceSource) || "explicit".equals(deviceSource) ? "" : " (" + deviceSource + ")"),
+            + ("default".equals(deviceSource) || "explicit".equals(deviceSource) ? "" : " (" + deviceSource + ")")
+            + DeviceSelection.describeProcess(),
         "  TorchScript: " + (torchScriptPath == null ? "(unknown)" : torchScriptPath.toAbsolutePath().normalize()),
         "  Cutoff: " + (cutoffDescription == null ? "(unknown)" : cutoffDescription),
         "  Precision: " + precisionDescription(metadataNode),

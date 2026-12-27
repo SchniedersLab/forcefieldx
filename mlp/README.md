@@ -75,6 +75,20 @@ copy of an input for minimization. `Energy` evaluates energies and gradients, wh
 performs optimization. Preserve any model-loading or execution error as evidence of the
 requested backend's failure rather than retrying on CPU.
 
+`-Dmlp.device=cuda` (no index) spreads the processes of a Parallel Java job over the GPUs of each
+node: a process uses its index among the job's processes on that node, modulo the number of visible
+CUDA devices. An explicit index such as `cuda:1` is used by every process. For example, on a node
+with four GPUs and 128 cores:
+
+```bash
+ffxc Scheduler -p 32 > scheduler.log &
+ffxc -Dpj.nn=4 -Dpj.nt=32 ForEachFile --regex '.*\.P1\.xyz' --csv lattice.csv \
+  MinimizeCrystals -e 0.05 -c -Dumaterm=true -Dmlp.device=cuda > lattice.log
+```
+
+The `MLP Force` block in the log names the device and rank of each process, and each process writes
+its own CSV file (`lattice.0.csv`, `lattice.1.csv`, ...).
+
 In `mlp-interactions all` mode on a P1 or aperiodic system the model replaces the classical energy;
 in `asu` mode `Energy` combines the MLP with the classical force field as described above.
 

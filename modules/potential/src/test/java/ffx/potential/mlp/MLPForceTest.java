@@ -213,6 +213,8 @@ public class MLPForceTest extends PotentialTest {
     assertTrue(missing.getMessage(), missing.getMessage().contains("CUDA device"));
     if (cuda) {
       assertEquals(Device.of("gpu", 0), MLPDevice.validate(Device.of("cuda", 0), MLPDevice.CPU_AND_CUDA, "Test"));
+      // Without an index, a process that is not part of a parallel job uses the first device.
+      assertEquals(Device.of("gpu", 0), MLPDevice.validate(Device.of("gpu", -1), MLPDevice.CPU_AND_CUDA, "Test"));
     }
 
     assertTrue(MLPDevice.matches(Device.of("gpu", -1), Device.of("gpu", 2)));

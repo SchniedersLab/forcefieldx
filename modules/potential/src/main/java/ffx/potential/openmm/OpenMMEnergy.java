@@ -37,25 +37,20 @@
 // ******************************************************************************
 package ffx.potential.openmm;
 
-import edu.rit.mp.CharacterBuf;
-import edu.rit.pj.Comm;
 import ffx.crystal.Crystal;
 import ffx.potential.FiniteDifferenceUtils;
 import ffx.potential.ForceFieldEnergy;
 import ffx.potential.MolecularAssembly;
 import ffx.potential.Platform;
-import ffx.potential.Utilities;
 import ffx.potential.bonded.Atom;
 import ffx.potential.parameters.ForceField;
 import ffx.potential.utils.EnergyException;
 import ffx.potential.utils.PotentialsFunctions;
 import ffx.potential.utils.PotentialsUtils;
-import org.apache.commons.configuration2.CompositeConfiguration;
 import org.apache.commons.io.FilenameUtils;
 
 import javax.annotation.Nullable;
 import java.io.File;
-import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -63,8 +58,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 import static edu.uiowa.jopenmm.OpenMMLibrary.OpenMM_State_DataType.OpenMM_State_Energy;
 import static edu.uiowa.jopenmm.OpenMMLibrary.OpenMM_State_DataType.OpenMM_State_Forces;
@@ -136,96 +129,6 @@ public class OpenMMEnergy extends ForceFieldEnergy implements OpenMMPotential {
     openMMContext = new OpenMMContext(openMMPlatform, openMMSystem, atoms);
 
     computeDEDL = forceField.getBoolean("OMM_DUDL", false);
-  }
-
-  /**
-   * Gets the default coprocessor device, ignoring any CUDA_DEVICE over-ride. This is either
-   * determined by process rank and the availableDevices/CUDA_DEVICES property, or just 0 if neither
-   * property is sets.
-   *
-   * @param props Properties in use.
-   * @return Pre-override device index.
-   */
-  public static int getDefaultDevice(CompositeConfiguration props) {
-    String availDeviceProp = props.getString("availableDevices", props.getString("CUDA_DEVICES"));
-    if (availDeviceProp == null) {
-      int nDevs = props.getInt("numCudaDevices", 1);
-      availDeviceProp = IntStream.range(0, nDevs).mapToObj(Integer::toString)
-          .collect(Collectors.joining(" "));
-    }
-    availDeviceProp = availDeviceProp.trim();
-
-    String[] availDevices = availDeviceProp.split("\\s+");
-    int nDevs = availDevices.length;
-    int[] devs = new int[nDevs];
-    for (int i = 0; i < nDevs; i++) {
-      devs[i] = Integer.parseInt(availDevices[i]);
-    }
-
-    logger.info(format(" Available devices: %d.", nDevs));
-
-    // If only one device is available, return it.
-    if (nDevs == 1) {
-      return devs[0];
-    }
-
-    int index = 0;
-    try {
-      Comm world = Comm.world();
-      if (world != null) {
-        int size = world.size();
-        logger.fine(format(" Number of MPI processes %d exceeds number of available devices %d.", size, nDevs));
-
-        // Format the host as a CharacterBuf of length 100.
-        int messageLen = 100;
-        String host = world.host();
-        // Truncate to max 100 characters.
-        host = host.substring(0, Math.min(messageLen, host.length()));
-        // Pad to 100 characters.
-        host = format("%-100s", host);
-
-        logger.fine(format(" Host: %s", host.trim()));
-        char[] messageOut = host.toCharArray();
-        CharacterBuf out = CharacterBuf.buffer(messageOut);
-
-        // Now create CharacterBuf array for all incoming messages.
-        char[][] incoming = new char[size][messageLen];
-        CharacterBuf[] in = new CharacterBuf[size];
-        for (int i = 0; i < size; i++) {
-          in[i] = CharacterBuf.buffer(incoming[i]);
-        }
-
-        try {
-          logger.fine(" AllGather for determining rank.");
-          world.allGather(out, in);
-          logger.fine(" AllGather complete.");
-        } catch (IOException ex) {
-          logger.warning(format(" Failure at the allGather step for determining rank: %s\n%s", ex, Utilities.stackTraceToString(ex)));
-        }
-        int ownIndex = -1;
-        int rank = world.rank();
-        boolean selfFound = false;
-
-        for (int i = 0; i < size; i++) {
-          String hostI = new String(incoming[i]);
-          if (hostI.equalsIgnoreCase(host)) {
-            ++ownIndex;
-            if (i == rank) {
-              selfFound = true;
-              break;
-            }
-          }
-        }
-        if (!selfFound) {
-          logger.warning(format(" Rank %d: Could not find any incoming host messages matching self %s!", rank, host.trim()));
-        } else {
-          index = ownIndex % nDevs;
-        }
-      }
-    } catch (IllegalStateException ise) {
-      // Behavior is just to keep index = 0.
-    }
-    return devs[index];
   }
 
   /**

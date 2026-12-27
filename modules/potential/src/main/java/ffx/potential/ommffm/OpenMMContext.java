@@ -47,12 +47,10 @@ import ffx.openmm.ffm.VerletIntegrator;
 import ffx.openmm.ffm.bindings.OpenMMNative;
 import ffx.potential.bonded.Atom;
 import ffx.potential.parameters.ForceField;
-import org.apache.commons.configuration2.CompositeConfiguration;
+import ffx.potential.utils.DeviceSelection;
 
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 import static ffx.openmm.ffm.OpenMMUnits.ANGSTROMS_PER_NM;
 import static ffx.openmm.ffm.OpenMMUnits.KCAL_PER_KJ;
@@ -279,7 +277,7 @@ public class OpenMMContext extends Context {
 
     Platform openMMPlatform;
     if (cuda && (requestedPlatform == OMM_CUDA || requestedPlatform == OMM)) {
-      int defaultDevice = getDefaultDevice(forceField.getProperties());
+      int defaultDevice = DeviceSelection.cudaDevice(forceField.getProperties());
       openMMPlatform = new Platform("CUDA");
       int deviceID = forceField.getInteger("CUDA_DEVICE", defaultDevice);
       deviceID = forceField.getInteger("DeviceIndex", deviceID);
@@ -287,7 +285,7 @@ public class OpenMMContext extends Context {
       openMMPlatform.setPropertyDefaultValue("Precision", precision);
       logger.info(format(" Platform: %s (Device Index %d)", openMMPlatform.getName(), deviceID));
     } else if (opencl && (requestedPlatform == OMM_OPENCL || requestedPlatform == OMM)) {
-      int defaultDevice = getDefaultDevice(forceField.getProperties());
+      int defaultDevice = DeviceSelection.openCLDevice(forceField.getProperties());
       openMMPlatform = new Platform("OpenCL");
       int deviceID = forceField.getInteger("DeviceIndex", defaultDevice);
       int openCLPlatformIndex = forceField.getInteger("OpenCLPlatformIndex", 0);
@@ -302,18 +300,6 @@ public class OpenMMContext extends Context {
     }
 
     return openMMPlatform;
-  }
-
-  public static int getDefaultDevice(CompositeConfiguration props) {
-    String availDeviceProp = props.getString("availableDevices", props.getString("CUDA_DEVICES"));
-    if (availDeviceProp == null) {
-      int nDevs = props.getInt("numCudaDevices", 1);
-      availDeviceProp = IntStream.range(0, nDevs).mapToObj(Integer::toString)
-          .collect(Collectors.joining(" "));
-    }
-    availDeviceProp = availDeviceProp.trim();
-    String[] availDevices = availDeviceProp.split("\\s+");
-    return Integer.parseInt(availDevices[0]);
   }
 
   private static Integrator createIntegrator(String integratorName, double timeStep,

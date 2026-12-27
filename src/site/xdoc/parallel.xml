@@ -77,10 +77,15 @@
           optimization across nodes, after starting the Scheduler as described above, the command is
         </p>
         <source>ffxc -Dpj.nn=Y -Dplatform=omm [-D&lt;property=value&gt;] ManyBody [-options] &lt;PDB|XYZ&gt;</source>
-        <p>If there are multiple GPUs per physical node, an additional flag is needed:</p>
-        <source>ffxc -Dpj.nn=Y -Dplatform=omm -DnumCudaDevices=Z [-D&lt;property=value&gt;] ManyBody [-options] &lt;PDB|XYZ&gt;</source>
-        <p>where Z is the number of nVidia GPUs. Finally, the command for GPU accelerated Thermodynamics is:</p>
-        <source>ffxc -Dpj.nn=Y -Dplatform=omm -DnumCudaDevices=Z [-D&lt;property=value&gt;] Thermodynamics --mc
+        <p>If there are multiple nVidia GPUs per physical node, the processes on each node are spread over
+          all of them. To use only the first Z GPUs, or only certain GPUs, add one of these flags:
+        </p>
+        <source>-DnumCudaDevices=Z</source>
+        <source>-DCUDA_DEVICES="0 2"</source>
+        <p>The flag -DDeviceIndex=N sends every process to GPU N. Finally, the command for GPU accelerated
+          Thermodynamics is:
+        </p>
+        <source>ffxc -Dpj.nn=Y -Dplatform=omm [-D&lt;property=value&gt;] Thermodynamics --mc
           [-options] &lt;PDB|XYZ&gt;
         </source>
         <p>Note the use of the --mc flag.</p>
