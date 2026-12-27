@@ -37,6 +37,7 @@
 //******************************************************************************
 package ffx.algorithms.commands;
 
+import edu.rit.mp.buf.ObjectItemBuf;
 import edu.rit.pj.Comm;
 import edu.rit.pj.IntegerSchedule;
 import edu.rit.pj.WorkerIntegerForLoop;
@@ -57,8 +58,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -68,6 +71,7 @@ import java.util.Set;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static java.lang.String.format;
 import static org.apache.commons.io.FilenameUtils.normalize;
@@ -85,6 +89,10 @@ import static org.apache.commons.io.FilenameUtils.normalize;
  * To control placement of the variable file on the command line, the "FILE" string can be used. If
  * present, it is replaced with the current file. If absent, the current file is last argument
  * to the FFX command.
+ * <p>
+ * With --csv, the results of all processes are collected in one file when the last command finishes. Until
+ * then, each process keeps its own results so far in {@code <name>.<rank>.partial.csv}, which survives if
+ * the job is stopped.
  *
  * <br>
  * Usage:
@@ -144,7 +152,8 @@ public class ForEachFile extends AlgorithmsCommand {
    */
   @Option(names = {"--csv"}, paramLabel = "<file>", defaultValue = "",
       description = "Write one row per file (file, status, and the command's results) to this CSV file. "
-          + "An existing file is never overwritten. With several processes, each writes <name>.<rank>.csv.")
+          + "An existing file is never overwritten. Until all files are done, each process keeps its results "
+          + "in <name>.<rank>.partial.csv.")
   private String csv;
 
   /**
@@ -197,6 +206,9 @@ public class ForEachFile extends AlgorithmsCommand {
 
   /** A row for every file handled by this process, for the CSV file. */
   private final Queue<ResultRow> rows = new ConcurrentLinkedQueue<>();
+
+  /** The results of this process so far are kept in this file, or null if no CSV file was requested. */
+  private Path partialCsv = null;
 
   /** Files for which the command completed without throwing (this process only). */
   private final Queue<String> succeeded = new ConcurrentLinkedQueue<>();
@@ -299,14 +311,20 @@ public class ForEachFile extends AlgorithmsCommand {
       return this;
     }
 
-    // Fail early, before any computation, if the CSV file cannot be created.
-    Path csvPath = null;
+    // Fail early, before any computation, if the CSV file cannot be created. The first process decides for
+    // all of them, because a fast process could otherwise write its partial file before a slow one looks.
     if (!csv.isEmpty()) {
-      csvPath = csvPathForRank(csv, numProc, rank);
-      if (Files.exists(csvPath)) {
-        logger.severe(format(" ForEachFile will not overwrite the existing CSV file %s", csvPath));
+      ObjectItemBuf<String> problem = new ObjectItemBuf<>(rank == 0 ? csvProblem(csv) : "");
+      try {
+        world.broadcast(0, problem);
+      } catch (IOException e) {
+        problem.item = format("The processes could not agree on writing %s: %s", csv, e);
+      }
+      if (!problem.item.isEmpty()) {
+        logger.severe(" " + problem.item);
         return this;
       }
+      partialCsv = partialCsvPath(csv, rank);
     }
 
     // Create the Parallel Java execution Schedule.
@@ -334,16 +352,70 @@ public class ForEachFile extends AlgorithmsCommand {
     for (String path : failed) {
       logger.info(format("  Failed: %s", path));
     }
-    if (csvPath != null) {
-      try {
-        writeCsv(csvPath, new ArrayList<>(rows));
-        logger.info(format(" Results written to: %s", csvPath));
-      } catch (IOException e) {
-        logger.warning(format(" The CSV file %s could not be written: %s", csvPath, e.getMessage()));
-      }
+    if (partialCsv != null) {
+      collectResults(world);
     }
 
     return this;
+  }
+
+  /**
+   * Collect the rows of all processes in the first one, which writes the CSV file and then removes the
+   * partial files. If anything fails, the partial files are kept.
+   * <p>
+   * Every process calls this exactly once, after all files are done.
+   *
+   * @param world The communicator.
+   */
+  private void collectResults(Comm world) {
+    int numProc = world.size();
+    boolean first = world.rank() == 0;
+    try {
+      List<ObjectItemBuf<String[][]>> received = new ArrayList<>();
+      for (int i = 0; first && i < numProc; i++) {
+        received.add(new ObjectItemBuf<>());
+      }
+      world.gather(0, new ObjectItemBuf<>(encode(rows)), received.toArray(new ObjectItemBuf[0]));
+      if (!first) {
+        return;
+      }
+      List<ResultRow> all = new ArrayList<>();
+      for (ObjectItemBuf<String[][]> buffer : received) {
+        all.addAll(decode(buffer.item));
+      }
+      writeCsv(Path.of(csv), all);
+      long ok = all.stream().filter(row -> row.status().equals("ok")).count();
+      logger.info(format(" Results for %d file(s) (%d ok, %d failed) written to: %s",
+          all.size(), ok, all.size() - ok, csv));
+    } catch (IOException e) {
+      logger.warning(format(" The CSV file %s could not be written: %s%n The results are in %s",
+          csv, e, partialCsvPath(csv, "<rank>")));
+      return;
+    }
+    for (int i = 0; i < numProc; i++) {
+      Path partial = partialCsvPath(csv, i);
+      try {
+        Files.deleteIfExists(partial);
+      } catch (IOException e) {
+        logger.warning(format(" The partial CSV file %s could not be removed: %s", partial, e));
+      }
+    }
+  }
+
+  /**
+   * Record the outcome for one file, and update the partial CSV file of this process.
+   *
+   * @param row The row to add.
+   */
+  private synchronized void addRow(ResultRow row) {
+    rows.add(row);
+    if (partialCsv != null) {
+      try {
+        replaceCsv(partialCsv, rows);
+      } catch (IOException e) {
+        logger.warning(format(" The partial CSV file %s could not be written: %s", partialCsv, e));
+      }
+    }
   }
 
   /**
@@ -368,24 +440,91 @@ public class ForEachFile extends AlgorithmsCommand {
   }
 
   /**
-   * The CSV file for this process: the requested name, with {@code .<rank>} before the extension when
-   * several processes run.
+   * The file that holds the results of one process until all files are done: the requested name, with
+   * {@code .<rank>.partial} before the extension.
    *
-   * @param csv     The requested file name.
-   * @param numProc The number of processes.
-   * @param rank    The rank of this process.
-   * @return The path to write.
+   * @param csv  The requested file name.
+   * @param rank The rank of the process.
+   * @return The path of the partial file.
    */
-  static Path csvPathForRank(String csv, int numProc, int rank) {
-    if (numProc <= 1) {
-      return Path.of(csv);
-    }
+  static Path partialCsvPath(String csv, int rank) {
+    return Path.of(partialCsvPath(csv, Integer.toString(rank)));
+  }
+
+  private static String partialCsvPath(String csv, String rank) {
     int dot = csv.lastIndexOf('.');
     int separator = Math.max(csv.lastIndexOf('/'), csv.lastIndexOf('\\'));
-    if (dot > separator + 1) {
-      return Path.of(csv.substring(0, dot) + "." + rank + csv.substring(dot));
+    int end = dot > separator + 1 ? dot : csv.length();
+    return csv.substring(0, end) + "." + rank + ".partial" + csv.substring(end);
+  }
+
+  /**
+   * Check that the CSV file can be created, without losing the results of an earlier run.
+   *
+   * @param csv The requested file name.
+   * @return A description of the problem, or an empty string if there is none.
+   */
+  static String csvProblem(String csv) {
+    Path path = Path.of(csv);
+    if (Files.exists(path)) {
+      return format("ForEachFile will not overwrite the existing CSV file %s", csv);
     }
-    return Path.of(csv + "." + rank);
+    Path directory = path.toAbsolutePath().getParent();
+    if (!Files.isDirectory(directory) || !Files.isWritable(directory)) {
+      return format("The CSV file %s cannot be created in %s", csv, directory);
+    }
+    // An earlier run may have used a different number of processes.
+    String[] name = partialCsvPath(path.getFileName().toString(), "\n").split("\n");
+    Pattern partial = Pattern.compile(Pattern.quote(name[0]) + "\\d+" + Pattern.quote(name[1]));
+    try (Stream<Path> files = Files.list(directory)) {
+      List<String> earlier = files.map(file -> file.getFileName().toString())
+          .filter(file -> partial.matcher(file).matches()).sorted().toList();
+      if (!earlier.isEmpty()) {
+        return format("Partial results from an earlier run would be overwritten: %s in %s%n"
+            + " Move or delete them, or choose another name for --csv.", String.join(", ", earlier), directory);
+      }
+    } catch (IOException e) {
+      return format("The directory %s cannot be read: %s", directory, e);
+    }
+    return "";
+  }
+
+  /**
+   * Convert rows to strings that can be sent to another process: the file, the status, and then the name
+   * and value of each result.
+   *
+   * @param rows The rows.
+   * @return One array per row.
+   */
+  static String[][] encode(Collection<ResultRow> rows) {
+    List<String[]> encoded = new ArrayList<>();
+    for (ResultRow row : rows) {
+      List<String> fields = new ArrayList<>(List.of(row.file(), row.status()));
+      row.results().forEach((name, value) -> {
+        fields.add(name);
+        fields.add(value == null ? "" : String.valueOf(value));
+      });
+      encoded.add(fields.toArray(new String[0]));
+    }
+    return encoded.toArray(new String[0][]);
+  }
+
+  /**
+   * Convert strings from {@link #encode} back to rows.
+   *
+   * @param encoded One array per row.
+   * @return The rows, whose results are strings.
+   */
+  static List<ResultRow> decode(String[][] encoded) {
+    List<ResultRow> rows = new ArrayList<>();
+    for (String[] fields : encoded) {
+      Map<String, Object> results = new LinkedHashMap<>();
+      for (int i = 2; i < fields.length; i += 2) {
+        results.put(fields[i], fields[i + 1]);
+      }
+      rows.add(new ResultRow(fields[0], fields[1], results));
+    }
+    return rows;
   }
 
   /**
@@ -397,7 +536,25 @@ public class ForEachFile extends AlgorithmsCommand {
    * @param rows The rows.
    * @throws IOException if the file exists or cannot be written.
    */
-  static void writeCsv(Path path, List<ResultRow> rows) throws IOException {
+  static void writeCsv(Path path, Collection<ResultRow> rows) throws IOException {
+    Files.write(path, csvLines(rows), StandardOpenOption.CREATE_NEW);
+  }
+
+  /**
+   * Write rows as CSV, as for {@link #writeCsv}, but replace an existing file. The new content is moved
+   * into place, so a job that is stopped here leaves the old file or the new one, never part of one.
+   *
+   * @param path The file to create or replace.
+   * @param rows The rows.
+   * @throws IOException if the file cannot be written.
+   */
+  static void replaceCsv(Path path, Collection<ResultRow> rows) throws IOException {
+    Path temporary = Path.of(path + ".tmp");
+    Files.write(temporary, csvLines(rows));
+    Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+  }
+
+  private static List<String> csvLines(Collection<ResultRow> rows) {
     List<ResultRow> sorted = new ArrayList<>(rows);
     sorted.sort(java.util.Comparator.comparing(ResultRow::file));
     Set<String> columns = new LinkedHashSet<>();
@@ -416,7 +573,7 @@ public class ForEachFile extends AlgorithmsCommand {
       }
       lines.add(csvLine(fields));
     }
-    Files.write(path, lines, StandardOpenOption.CREATE_NEW);
+    return lines;
   }
 
   /** Join fields with commas, quoting those that contain a comma, quote or line break. */
@@ -463,7 +620,7 @@ public class ForEachFile extends AlgorithmsCommand {
         if (!file.exists()) {
           logger.info(format(" Ignoring file that does not exist: %s", file.getAbsolutePath()));
           failed.add(file.getAbsolutePath());
-          rows.add(new ResultRow(normalize(file.getAbsolutePath()), "failed", Map.of()));
+          addRow(new ResultRow(normalize(file.getAbsolutePath()), "failed", Map.of()));
           continue;
         }
         File dualTopologyFile = null;
@@ -472,7 +629,7 @@ public class ForEachFile extends AlgorithmsCommand {
           if (!dualTopologyFile.exists()) {
             logger.info(format(" Ignoring dual topology file that does not exist: %s", dualTopologyFile.getAbsolutePath()));
             failed.add(file.getAbsolutePath());
-            rows.add(new ResultRow(normalize(file.getAbsolutePath()), "failed", Map.of()));
+            addRow(new ResultRow(normalize(file.getAbsolutePath()), "failed", Map.of()));
             continue;
           }
         }
@@ -526,10 +683,10 @@ public class ForEachFile extends AlgorithmsCommand {
           command.setBinding(binding);
           command.run();
           succeeded.add(path);
-          rows.add(new ResultRow(path, "ok", new LinkedHashMap<>(command.getResults())));
+          addRow(new ResultRow(path, "ok", new LinkedHashMap<>(command.getResults())));
         } catch (Exception e) {
           failed.add(path);
-          rows.add(new ResultRow(path, "failed", Map.of()));
+          addRow(new ResultRow(path, "failed", Map.of()));
           logger.info(format(" Exception for file: %s", path));
           if (twoFilesPerCommand) {
             logger.info(format(" Dual topology file: %s", dualTopologyPath));

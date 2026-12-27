@@ -37,22 +37,31 @@
 // ******************************************************************************
 package ffx.algorithms.commands;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import ffx.algorithms.cli.AlgorithmsCommand;
 import ffx.numerics.Potential;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * Tests for the file selection of {@link ForEachFile}: regular expressions are matched against the
- * whole file name, recursion is limited by level, and an exclusion expression removes matches.
+ * Tests for {@link ForEachFile}. File selection: regular expressions are matched against the whole file
+ * name, recursion is limited by level, and an exclusion expression removes matches. Results: the CSV
+ * file, the partial files of each process, and the release of potentials after each command.
  *
  * @author Michael J. Schnieders
  * @since 26.0
@@ -120,30 +129,95 @@ public class ForEachFileTest {
 
   @Test
   public void testCsvOutput() throws IOException {
-    java.util.Map<String, Object> first = new java.util.LinkedHashMap<>();
+    Map<String, Object> first = new LinkedHashMap<>();
     first.put("Energy (kcal/mol)", -12.5);
-    java.util.Map<String, Object> second = new java.util.LinkedHashMap<>();
+    Map<String, Object> second = new LinkedHashMap<>();
     second.put("Energy (kcal/mol)", 3.0);
     second.put("Note", "a,b \"c\"");
     File csv = new File(folder.getRoot(), "out.csv");
     ForEachFile.writeCsv(csv.toPath(), List.of(
         new ForEachFile.ResultRow("/z/B.xyz", "ok", second),
-        new ForEachFile.ResultRow("/z/C.xyz", "failed", java.util.Map.of()),
+        new ForEachFile.ResultRow("/z/C.xyz", "failed", Map.of()),
         new ForEachFile.ResultRow("/z/A.xyz", "ok", first)));
     assertEquals(List.of("File,Status,Energy (kcal/mol),Note", "/z/A.xyz,ok,-12.5,",
         "/z/B.xyz,ok,3.0,\"a,b \"\"c\"\"\"", "/z/C.xyz,failed,,"),
-        java.nio.file.Files.readAllLines(csv.toPath()));
+        Files.readAllLines(csv.toPath()));
     // Never overwrites.
     org.junit.Assert.assertThrows(IOException.class,
         () -> ForEachFile.writeCsv(csv.toPath(), List.of()));
   }
 
   @Test
-  public void testCsvPathPerRank() {
-    assertEquals("a/out.csv", ForEachFile.csvPathForRank("a/out.csv", 1, 0).toString());
-    assertEquals("a/out.2.csv", ForEachFile.csvPathForRank("a/out.csv", 4, 2).toString());
-    assertEquals("out.2", ForEachFile.csvPathForRank("out", 4, 2).toString());
-    assertEquals("a.b/out.1", ForEachFile.csvPathForRank("a.b/out", 4, 1).toString());
+  public void testPartialCsvPath() {
+    assertEquals("a/out.0.partial.csv", ForEachFile.partialCsvPath("a/out.csv", 0).toString());
+    assertEquals("a/out.P1.12.partial.csv", ForEachFile.partialCsvPath("a/out.P1.csv", 12).toString());
+    assertEquals("out.2.partial", ForEachFile.partialCsvPath("out", 2).toString());
+    assertEquals("a.b/out.1.partial", ForEachFile.partialCsvPath("a.b/out", 1).toString());
+  }
+
+  /** The partial file is replaced after every file, and leaves no temporary file behind. */
+  @Test
+  public void testPartialCsvIsReplaced() throws IOException {
+    Path partial = folder.getRoot().toPath().resolve("out.0.partial.csv");
+    ForEachFile.ResultRow failed = new ForEachFile.ResultRow("/z/B.xyz", "failed", Map.of());
+    ForEachFile.replaceCsv(partial, List.of(failed));
+    assertEquals(List.of("File,Status", "/z/B.xyz,failed"), Files.readAllLines(partial));
+    // The columns are only known once a command has succeeded.
+    ForEachFile.replaceCsv(partial, List.of(failed, new ForEachFile.ResultRow("/z/A.xyz", "ok", Map.of("E", 1.5))));
+    assertEquals(List.of("File,Status,E", "/z/A.xyz,ok,1.5", "/z/B.xyz,failed,"), Files.readAllLines(partial));
+    assertArrayEquals(new String[] {"out.0.partial.csv"}, folder.getRoot().list());
+  }
+
+  /** Rows that are sent to another process give the same CSV file as rows that are not. */
+  @Test
+  public void testRowsFromSeveralProcesses() throws IOException {
+    Map<String, Object> first = new LinkedHashMap<>();
+    first.put("Energy (kcal/mol)", -2952136.8745261254);
+    first.put("Converged", true);
+    first.put("Note", null);
+    Map<String, Object> second = new LinkedHashMap<>();
+    second.put("Energy (kcal/mol)", 1.0e-7);
+    second.put("Note", "a,b \"c\"");
+    List<ForEachFile.ResultRow> rank0 = List.of(new ForEachFile.ResultRow("/z/C.xyz", "ok", second));
+    List<ForEachFile.ResultRow> rank1 = List.of();
+    List<ForEachFile.ResultRow> rank2 = List.of(new ForEachFile.ResultRow("/z/B.xyz", "failed", Map.of()),
+        new ForEachFile.ResultRow("/z/A.xyz", "ok", first));
+
+    List<ForEachFile.ResultRow> direct = new ArrayList<>();
+    List<ForEachFile.ResultRow> sent = new ArrayList<>();
+    for (List<ForEachFile.ResultRow> rows : List.of(rank0, rank1, rank2)) {
+      direct.addAll(rows);
+      sent.addAll(ForEachFile.decode(ForEachFile.encode(rows)));
+    }
+    Path expected = folder.getRoot().toPath().resolve("direct.csv");
+    Path actual = folder.getRoot().toPath().resolve("sent.csv");
+    ForEachFile.writeCsv(expected, direct);
+    ForEachFile.writeCsv(actual, sent);
+    assertEquals(List.of("File,Status,Energy (kcal/mol),Converged,Note",
+        "/z/A.xyz,ok,-2952136.8745261254,true,", "/z/B.xyz,failed,,,",
+        "/z/C.xyz,ok,1.0E-7,,\"a,b \"\"c\"\"\""), Files.readAllLines(expected));
+    assertEquals(Files.readAllLines(expected), Files.readAllLines(actual));
+  }
+
+  /** Results of an earlier run, complete or partial, are never overwritten. */
+  @Test
+  public void testCsvProblem() throws IOException {
+    String csv = new File(folder.getRoot(), "out.csv").getPath();
+    // Files of other runs do not matter.
+    create("out.0.csv", "other.0.partial.csv", "out.P1.0.partial.csv", "out.0.partial.csv.tmp");
+    assertEquals("", ForEachFile.csvProblem(csv));
+
+    // Rank 7 is found even if this run has fewer processes.
+    create("out.7.partial.csv");
+    String partial = ForEachFile.csvProblem(csv);
+    assertTrue(partial, partial.contains("out.7.partial.csv"));
+    assertFalse(partial, partial.contains("out.P1"));
+
+    create("out.csv");
+    assertTrue(ForEachFile.csvProblem(csv).contains("will not overwrite"));
+
+    String missing = new File(folder.getRoot(), "missing/out.csv").getPath();
+    assertTrue(ForEachFile.csvProblem(missing).contains("cannot be created"));
   }
 
   /** A Potential that only counts calls to destroy (all other methods are unsupported). */

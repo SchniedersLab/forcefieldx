@@ -86,8 +86,9 @@ ffxc -Dpj.nn=4 -Dpj.nt=32 ForEachFile --regex '.*\.P1\.xyz' --csv lattice.csv \
   MinimizeCrystals -e 0.05 -c -Dumaterm=true -Dmlp.device=cuda > lattice.log
 ```
 
-The `MLP Force` block in the log names the device and rank of each process, and each process writes
-its own CSV file (`lattice.0.csv`, `lattice.1.csv`, ...).
+The `MLP Force` block in the log names the device and rank of each process. The results of all
+processes are written to `lattice.csv` when the last structure is done. Until then, each process keeps
+its results in `lattice.<rank>.partial.csv`; these files remain if the job is stopped early.
 
 In `mlp-interactions all` mode on a P1 or aperiodic system the model replaces the classical energy;
 in `asu` mode `Energy` combines the MLP with the classical force field as described above.
