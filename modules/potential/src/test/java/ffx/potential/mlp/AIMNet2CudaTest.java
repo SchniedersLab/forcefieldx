@@ -67,6 +67,9 @@ import org.junit.Test;
  * {@code -Daimnet2.f64.torchscript}.
  * <p>
  * Run on a CUDA host with, for example, {@code -Daimnet2.cuda.device=gpu:0}.
+ * <p>
+ * Add {@code -Dmlp.graph.optimizer=true} to compare the graphs optimized by TorchScript, which takes
+ * about a minute.
  *
  * @author Michael J. Schnieders
  * @since 26.0

@@ -43,6 +43,7 @@ import ai.djl.ndarray.NDList;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
 import ai.djl.pytorch.engine.PtSymbolBlock;
+import ai.djl.pytorch.jni.IValueUtils;
 import ai.djl.pytorch.jni.JniUtils;
 import ai.djl.repository.zoo.Criteria;
 import ai.djl.repository.zoo.ZooModel;
@@ -83,6 +84,9 @@ import java.util.zip.ZipFile;
 public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterface {
 
   private static final Logger logger = Logger.getLogger(MLPForce.class.getName());
+
+  /** System property that turns on the TorchScript graph optimizer; it is off by default. */
+  public static final String GRAPH_OPTIMIZER_PROPERTY = "mlp.graph.optimizer";
 
   /**
    * The machine-learning potential selected for a Force Field X energy.
@@ -178,6 +182,25 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
       logger.log(Level.SEVERE, message, exception);
       throw new IllegalStateException(message, exception);
     }
+  }
+
+  /**
+   * Evaluate a TorchScript model and record the operations for a backward pass; shared by all MLP
+   * force implementations.
+   * <p>
+   * The TorchScript graph optimizer is off unless {@code -Dmlp.graph.optimizer=true} is given. It
+   * specializes the graph during the first few evaluations of each loaded model, and its fuser
+   * compiles kernels at run time. This costs seconds and did not make later evaluations faster (UMA
+   * on CUDA, and all three models on a CPU without the fuser).
+   *
+   * @param block  The TorchScript model.
+   * @param inputs Positional input tensors.
+   * @return The output tensors.
+   */
+  static NDList forward(PtSymbolBlock block, NDList inputs) {
+    // LibTorch keeps this setting per thread, so set it on the thread that evaluates the model.
+    JniUtils.setGraphExecutorOptimize(Boolean.getBoolean(GRAPH_OPTIMIZER_PROPERTY));
+    return IValueUtils.forward(block, inputs, true);
   }
 
   protected final int nAtoms;

@@ -44,7 +44,6 @@ import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
 import ai.djl.ndarray.types.Shape;
 import ai.djl.pytorch.engine.PtNDArray;
-import ai.djl.pytorch.jni.IValueUtils;
 import ai.djl.repository.zoo.ZooModel;
 import ai.djl.training.GradientCollector;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -519,7 +518,7 @@ public final class UMAForce extends MLPForce {
       double[] strainGradient;
       // One forward pass and one backward pass; no reflection, no in-graph autograd.
       try (GradientCollector collector = Engine.getEngine("PyTorch").newGradientCollector()) {
-        NDList output = IValueUtils.forward(block, list, true);
+        NDList output = forward(block, list);
         if (output.size() != 1) {
           throw new IllegalStateException("UMA requires a single energy tensor output.");
         }

@@ -109,6 +109,10 @@ The `MLP Force` block in the log names the device and rank of each process. The 
 processes are written to `lattice.csv` when the last structure is done. Until then, each process keeps
 its results in `lattice.<rank>.partial.csv`; these files remain if the job is stopped early.
 
+FFX turns off the TorchScript graph optimizer, because it compiles kernels during the first few
+evaluations and did not make later ones faster (0.62 s per UMA energy and gradient for 108 atoms on an
+NVIDIA RTX PRO 5000, with or without its fuser). Use `-Dmlp.graph.optimizer=true` to turn it on.
+
 In `mlp-interactions all` mode on a P1 or aperiodic system the model replaces the classical energy;
 in `asu` mode `Energy` combines the MLP with the classical force field as described above.
 

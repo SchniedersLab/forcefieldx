@@ -44,7 +44,6 @@ import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
 import ai.djl.ndarray.types.Shape;
 import ai.djl.pytorch.engine.PtNDArray;
-import ai.djl.pytorch.jni.IValueUtils;
 import ai.djl.repository.zoo.ZooModel;
 import ai.djl.training.GradientCollector;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -508,7 +507,7 @@ public final class AIMNet2Force extends MLPForce {
    */
   private double forwardAndBackward(Inputs inputs, double[] state, @Nullable double[] gradient) {
     try (GradientCollector collector = Engine.getEngine("PyTorch").newGradientCollector()) {
-      NDList output = IValueUtils.forward(block, inputs.list(), true);
+      NDList output = forward(block, inputs.list());
       if (output.size() != 1) {
         throw new IllegalStateException("AIMNet2 requires a single energy tensor output.");
       }
