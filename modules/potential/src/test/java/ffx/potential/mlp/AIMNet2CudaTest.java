@@ -53,6 +53,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import org.junit.Assume;
 import org.junit.Test;
 
@@ -94,7 +95,10 @@ public class AIMNet2CudaTest {
   }
 
   private static void compare(Path model, double energyPerAtomEv, double forceEv) {
+    long deviceStart = System.nanoTime();
     Device cuda = cudaDevice();
+    System.out.printf(Locale.US, " AIMNet2 CUDA timing %-22s engine and GPU query %6.2f s%n",
+        model.getFileName(), (System.nanoTime() - deviceStart) * 1.0e-9);
     for (String name : CASES) {
       JsonNode reference = find(name);
       Atom[] atoms = atoms(reference);
@@ -104,20 +108,36 @@ public class AIMNet2CudaTest {
 
       double cpuEnergy;
       double[] cpuGradient = new double[3 * n];
+      long cpuStart = System.nanoTime();
       try (AIMNet2Force cpu = new AIMNet2Force(atoms, crystal, model, Device.cpu(), 0.0)) {
         assertEquals("gpu".equals(cpu.getDevice().getDeviceType()), false);
         cpuEnergy = cpu.energyAndGradient(coordinates, cpuGradient);
       }
+      long cpuTime = System.nanoTime() - cpuStart;
 
       double cudaEnergy;
       double[] cudaGradient = new double[3 * n];
       double cudaRepeat;
+      long loadStart = System.nanoTime();
+      long firstStart;
+      long repeatStart;
+      long repeatEnd;
       try (AIMNet2Force gpu = new AIMNet2Force(atoms, crystal, model, cuda, 0.0)) {
+        firstStart = System.nanoTime();
         assertEquals(name + " must actually run on CUDA", "gpu", gpu.getDevice().getDeviceType());
         cudaEnergy = gpu.energyAndGradient(coordinates, cudaGradient);
         // A second evaluation exercises reuse of the loaded model and fresh per-call tensors.
+        repeatStart = System.nanoTime();
         cudaRepeat = gpu.energy(coordinates);
+        repeatEnd = System.nanoTime();
       }
+      // Time loading, the first evaluation (which includes any CUDA start-up and TorchScript
+      // optimization) and a repeat separately.
+      System.out.printf(Locale.US,
+          " AIMNet2 CUDA timing %-22s %-13s n=%3d  CPU load+E+G %6.2f s | CUDA load %6.2f s, "
+              + "first E+G %6.2f s, repeat E %6.2f s%n",
+          model.getFileName(), name, n, cpuTime * 1.0e-9, (firstStart - loadStart) * 1.0e-9,
+          (repeatStart - firstStart) * 1.0e-9, (repeatEnd - repeatStart) * 1.0e-9);
 
       String label = name + " (" + model.getFileName() + ")";
       assertTrue(label + " CUDA energy finite", Double.isFinite(cudaEnergy));
