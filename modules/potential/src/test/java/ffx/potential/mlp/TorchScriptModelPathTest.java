@@ -53,6 +53,7 @@ import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assume.assumeTrue;
 
 /**
  * Tests repository-root discovery and explicit TorchScript model path overrides.
@@ -98,6 +99,7 @@ public class TorchScriptModelPathTest extends PotentialTest {
     Path module = repository.resolve("modules/potential");
     Files.createDirectories(module);
     Files.createDirectory(repository.resolve("mlp"));
+    Files.createFile(repository.resolve("mlp/AIMNet2-2025_mixed.pt"));
     System.setProperty("basedir", module.toString());
 
     assertEquals(repository.resolve("mlp/AIMNet2-2025_mixed.pt").toAbsolutePath(),
@@ -110,6 +112,7 @@ public class TorchScriptModelPathTest extends PotentialTest {
     Path module = repository.resolve("modules/potential");
     Files.createDirectories(module);
     Files.createDirectory(repository.resolve("mlp"));
+    Files.createFile(repository.resolve("mlp/MACE-OFF23_medium_mixed.pt"));
     System.setProperty("user.dir", module.toString());
 
     assertEquals(repository.resolve("mlp/MACE-OFF23_medium_mixed.pt").toAbsolutePath(),
@@ -240,8 +243,37 @@ public class TorchScriptModelPathTest extends PotentialTest {
     return new ForceField(configuration);
   }
 
+  /** The shared directory is only used for a model that is not in the mlp directory. */
+  @Test
+  public void testSharedDirectory() throws Exception {
+    Path mlp = temporaryFolder.newFolder("ffx", "mlp").toPath();
+    Path shared = temporaryFolder.newFolder("shared").toPath();
+    // As in a new build, the mlp directory has files but no models.
+    Files.createFile(mlp.resolve("README.md"));
+    Path inBuild = mlp.resolve("model.pt");
+    Path inShared = shared.resolve("model.pt");
+
+    // Without the model anywhere, or without a shared directory, the result is unchanged.
+    assertEquals(inBuild, TorchScriptModelPath.resolveShared(inBuild, "model.pt", shared.toString()));
+    Files.createFile(inShared);
+    assertEquals(inBuild, TorchScriptModelPath.resolveShared(inBuild, "model.pt", null));
+    assertEquals(inBuild, TorchScriptModelPath.resolveShared(inBuild, "model.pt", " "));
+    assertEquals(inBuild, TorchScriptModelPath.resolveShared(inBuild, "model.pt", shared + "/missing"));
+
+    assertEquals(inShared, TorchScriptModelPath.resolveShared(inBuild, "model.pt", shared.toString()));
+    assertEquals(inShared, TorchScriptModelPath.resolveShared(inBuild, "model.pt", shared + "/"));
+
+    // Other models in the mlp directory do not matter, but the same model there is preferred.
+    Files.createFile(mlp.resolve("other.pt"));
+    assertEquals(inShared, TorchScriptModelPath.resolveShared(inBuild, "model.pt", shared.toString()));
+    Files.createFile(inBuild);
+    assertEquals(inBuild, TorchScriptModelPath.resolveShared(inBuild, "model.pt", shared.toString()));
+  }
+
   @Test
   public void testMissingMlpDirectoryOrModelReturnsDefaultCandidate() throws Exception {
+    // The default model may be found elsewhere if a shared directory is set on this computer.
+    assumeTrue(System.getenv(TorchScriptModelPath.DIRECTORY_ENVIRONMENT) == null);
     Path repository = temporaryFolder.newFolder("forcefieldx").toPath();
     System.setProperty("basedir", repository.toString());
     System.setProperty("user.dir", repository.toString());

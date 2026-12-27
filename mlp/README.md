@@ -12,6 +12,25 @@ aimnet2-torchscript /path/to/AIMNet2-2025_mixed.pt
 mlp-interactions asu
 ```
 
+## Where models are found
+
+An absolute path, or a relative path that exists in the working directory, is used as given. Any other
+relative path (usually just a file name) and the default model of each potential are looked for in:
+
+1. the `mlp` directory of the FFX build that is running;
+2. the directory given by the `FFX_TORCHSCRIPT_DIR` environment variable, if it is set.
+
+Several builds can therefore share one set of models:
+
+```bash
+export FFX_TORCHSCRIPT_DIR=/path/to/models
+ffxc Energy structure.xyz -Dumaterm=true -Dtorchscript=UMA-S-OMOL-1p2p1-ft-d4rev_f64.pt
+```
+
+The `MLP Force` block in the log shows the full path of the model in use. For Parallel Java jobs on
+more than one node, set the variable in a file that is read by non-interactive shells (e.g.
+`~/.bashrc`), because processes on other nodes are started with `ssh`.
+
 ## Interaction modes
 
 Set `mlp-interactions` to `all` or `asu`:

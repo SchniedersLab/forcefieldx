@@ -42,25 +42,38 @@ import javax.annotation.Nullable;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.logging.Logger;
 
 /**
  * Resolves TorchScript model paths using the repository's {@code mlp} directory by default.
+ * <p>
+ * A model that is not in the {@code mlp} directory is looked for in the directory given by the
+ * {@value #DIRECTORY_ENVIRONMENT} environment variable, so that several FFX builds can share one set
+ * of models. This applies to the default model and to a model selected by a relative path (usually
+ * just a file name). An absolute path, or a relative path that exists in the working directory, is
+ * always used as given.
  *
  * @author Michael J. Schnieders
  * @since 26.0
  */
 public final class TorchScriptModelPath {
 
+  /** Environment variable for a directory of models that are not in the {@code mlp} directory. */
+  public static final String DIRECTORY_ENVIRONMENT = "FFX_TORCHSCRIPT_DIR";
+
+  private static final Logger logger = Logger.getLogger(TorchScriptModelPath.class.getName());
+
   private TorchScriptModelPath() {}
 
   /**
    * Resolve a model path, honoring the first nonblank configured system property.
-   * Relative paths are checked in the working directory first, then under {@code mlp}.
+   * Relative paths are checked in the working directory first, then under {@code mlp}, then under
+   * {@value #DIRECTORY_ENVIRONMENT}.
    *
    * @param modelFileName Model filename relative to the default {@code mlp} directory.
    * @param propertyNames System properties that may specify an explicit model path, in priority
    *                      order.
-   * @return The configured path, or the default path under the FFX root's {@code mlp} directory.
+   * @return The path of the model; under the FFX root's {@code mlp} directory if it was not found.
    */
   public static Path resolve(String modelFileName, String... propertyNames) {
     return resolve(modelFileName, null, propertyNames);
@@ -68,13 +81,14 @@ public final class TorchScriptModelPath {
 
   /**
    * Resolve a model path, checking system properties before Force Field properties.
-   * Relative Force Field paths are checked in the working directory first, then under {@code mlp}.
+   * Relative paths are checked in the working directory first, then under {@code mlp}, then under
+   * {@value #DIRECTORY_ENVIRONMENT}.
    *
    * @param modelFileName Model filename relative to the default {@code mlp} directory.
    * @param forceField Force Field configuration, or {@code null}.
    * @param propertyNames System property names in priority order; corresponding Force Field
    *                      properties use the standard lowercase, hyphenated property form.
-   * @return The configured path, or the default path under the FFX root's {@code mlp} directory.
+   * @return The path of the model; under the FFX root's {@code mlp} directory if it was not found.
    */
   public static Path resolve(String modelFileName, @Nullable ForceField forceField,
       String... propertyNames) {
@@ -111,7 +125,29 @@ public final class TorchScriptModelPath {
     String workingDirectoryProperty = System.getProperty("user.dir");
     Path workingDirectory = workingDirectoryProperty == null || workingDirectoryProperty.isBlank()
         ? Paths.get("") : Paths.get(workingDirectoryProperty);
-    return resolveDefault(modelFileName, basedir, workingDirectory);
+    Path model = resolveDefault(modelFileName, basedir, workingDirectory);
+    return resolveShared(model, modelFileName, System.getenv(DIRECTORY_ENVIRONMENT));
+  }
+
+  /**
+   * Use the model in the shared directory if there is none in the {@code mlp} directory.
+   *
+   * @param model           The path under the {@code mlp} directory.
+   * @param modelFileName   Model filename relative to either directory.
+   * @param sharedDirectory The shared directory, or {@code null} or blank if there is none.
+   * @return The first path that is a file, or {@code model} if neither is.
+   */
+  static Path resolveShared(Path model, String modelFileName, @Nullable String sharedDirectory) {
+    if (sharedDirectory == null || sharedDirectory.isBlank() || Files.isRegularFile(model)) {
+      return model;
+    }
+    Path shared = Paths.get(sharedDirectory).resolve(modelFileName).toAbsolutePath().normalize();
+    if (Files.isRegularFile(shared)) {
+      return shared;
+    }
+    logger.warning(String.format(" TorchScript model %s was not found in %s or in %s=%s.",
+        modelFileName, model.getParent(), DIRECTORY_ENVIRONMENT, sharedDirectory));
+    return model;
   }
 
   static Path resolveDefault(String modelFileName, Path basedir, Path workingDirectory) {
