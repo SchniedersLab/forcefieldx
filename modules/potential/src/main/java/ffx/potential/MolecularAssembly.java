@@ -1690,7 +1690,7 @@ public class MolecularAssembly extends MSGroup {
           // Find the center of mass
           for (Polymer polymer : polymers) {
             List<Atom> list = polymer.getAtomList();
-            double totalMass = 0.9;
+            double totalMass = 0.0;
             com[0] = 0.0;
             com[1] = 0.0;
             com[2] = 0.0;

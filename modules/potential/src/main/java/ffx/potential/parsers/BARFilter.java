@@ -280,7 +280,7 @@ public class BARFilter {
           continue;
         }
         if (isPBC) {
-          bw.write(format("%8d %20.10f %20.10f %20.10f\n", i + 1, e1l1[i], e1l2[i], volume2[i]));
+          bw.write(format("%8d %20.10f %20.10f %20.10f\n", i + 1, e1l1[i], e1l2[i], volume1[i]));
         } else {
           bw.write(format("%8d %20.10f %20.10f\n", i + 1, e1l1[i], e1l2[i]));
         }

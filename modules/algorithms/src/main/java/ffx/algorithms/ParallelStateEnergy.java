@@ -436,6 +436,8 @@ public class ParallelStateEnergy {
       int nOpeners = openers.length;
       for (int n = 0; n < nOpeners; n++) {
         openers[n].readNext(resetPosition, false);
+        // The unit cell can differ between snapshots, so update each energy term that depends on it.
+        molecularAssemblies[n].setCrystal(molecularAssemblies[n].getCrystal());
       }
 
       x = potential.getCoordinates(x);

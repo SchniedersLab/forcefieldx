@@ -324,9 +324,11 @@ public class Barostat implements CrystalPotential {
         // Collect Statistics.
         collectStats();
 
-        // If a move was accepted, then re-calculate the gradient so
-        // that it's consistent with the current unit cell parameters.
+        // If a move was accepted, then the molecular centers of mass moved with the unit cell.
+        // Update the coordinates of the caller and re-calculate the gradient so that both are
+        // consistent with the current unit cell parameters.
         if (moveAccepted) {
+          potential.getCoordinates(x);
           energy = potential.energyAndGradient(x, g);
         }
       }

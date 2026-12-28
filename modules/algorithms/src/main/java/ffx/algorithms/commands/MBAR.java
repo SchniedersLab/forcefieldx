@@ -466,6 +466,8 @@ public class MBAR extends AlgorithmsCommand {
       boolean resetPosition = (i == 0);
       for (int n = 0; n < openers.length; n++) {
         openers[n].readNext(resetPosition, false);
+        // The unit cell can differ between snapshots, so update each energy term that depends on it.
+        molecularAssemblies[n].setCrystal(molecularAssemblies[n].getCrystal());
       }
       x = potential.getCoordinates(x);
 
@@ -474,11 +476,13 @@ public class MBAR extends AlgorithmsCommand {
       StringBuilder sb3 = new StringBuilder().append("Snapshot ").append(i).append(" Lambda Derivatives: ");
       for (int k = 0; k < lambdaValues.length; k++) {
         double lambda = lambdaValues[k];
-        if (lambda <= 1E-6) {
-          lambda += .00275;
-        }
-        if (lambda - 1.0 < 1E-6) {
-          lambda -= .00275;
+        // Lambda derivatives of softcore terms may not be defined at 0 or 1.
+        if (lambdaDerivative) {
+          if (lambda < 1E-6) {
+            lambda += .00275;
+          } else if (1.0 - lambda < 1E-6) {
+            lambda -= .00275;
+          }
         }
         linter1.setLambda(lambda);
         energy[k][i] = potential.energyAndGradient(x, new double[x.length * 3]);
