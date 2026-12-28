@@ -319,6 +319,30 @@ public class HybridMLPForceTest extends PotentialTest {
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
   }
 
+  /** A UMA model that is used alone also subtracts the crystal reference energy of each molecule. */
+  @Test
+  public void testReferenceEnergyOfOneModel() {
+    assumeModels();
+    CompositeConfiguration properties = new CompositeConfiguration();
+    properties.setProperty("torchscript", OMC.toString());
+    properties.setProperty("mlp.device", "cpu");
+    properties.setProperty("uma-crystal-reference-energy", OMC_REFERENCE);
+    double[] gradient = new double[COORDINATES.length];
+    double[] referenceGradient = new double[COORDINATES.length];
+    try (UMAForce uma = new UMAForce(atoms(), CELL, OMC, null, Device.cpu());
+         MLPForce force = MLPForce.create(MLPForce.Model.UMA, atoms(), CELL, new ForceField(properties))) {
+      assertTrue(force instanceof UMAForce);
+      double energy = uma.energyAndGradient(COORDINATES, gradient);
+      assertEquals(energy - 3 * OMC_REFERENCE, force.energyAndGradient(COORDINATES, referenceGradient), 1.0e-8);
+      assertArrayEquals(gradient, referenceGradient, 1.0e-8);
+      // Lambda scales the energy after the reference is subtracted.
+      force.setLambda(LAMBDA);
+      assertEquals(LAMBDA * (energy - 3 * OMC_REFERENCE), force.energy(COORDINATES), 1.0e-8);
+      assertEquals(energy - 3 * OMC_REFERENCE, force.getdEdL(), 1.0e-8);
+      assertThrows(IllegalArgumentException.class, () -> uma.setReferenceEnergy(Double.NaN));
+    }
+  }
+
   /** The complete path from the properties to the energy, against native FAIR-Chem in float64. */
   @Test
   public void testRoyAgainstFairChemReference() throws Exception {

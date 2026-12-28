@@ -92,11 +92,13 @@ uma-molecule-reference-energy -738081.1006
 - **Reference energies** (kcal/mol per molecule, default 0) are constants that are subtracted from each
   model. Without them, the two models differ by about -734,000 kcal/mol per ROY molecule. The values
   above are the sums of the models' element reference energies for ROY (C12H9N3O2S). Use the same
-  values for every structure that is compared.
+  values for every structure that is compared. `uma-crystal-reference-energy` also applies to a UMA model
+  that is used alone, without `uma-molecule-torchscript`.
 - **Lambda** scales only the sum over molecules, so lambda = 0 is the crystal model and lambda = 1 is
   the hybrid. This applies only if `lambdaterm` is true.
-- **Dual topology**, for example AMOEBA at one end and the hybrid at the other: give the settings above
-  only in the properties file of the hybrid topology, not with `-D`, which applies to both topologies.
+- **Dual topology**, for example AMOEBA at one end and UMA or the hybrid at the other: set the reference
+  energies, so that the two ends have similar energies. Give the settings above
+  only in the properties file of the UMA topology, not with `-D`, which applies to both topologies.
   Without softcore atoms the energy is linear in lambda, and lambda = 1 is the first topology.
 - **Limits:** a periodic P1 cell of whole, neutral, closed-shell molecules. Other systems are rejected.
 

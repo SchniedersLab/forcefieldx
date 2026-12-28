@@ -110,6 +110,9 @@ public final class UMAForce extends MLPForce {
   private final double[] cachedVirial = new double[9];
   private Crystal crystal;
   private double[] evaluatedCell;
+  /** Reference energy that is subtracted from the model's energy, in kcal/mol per molecule. */
+  private double referenceEnergy = 0.0;
+  private final int moleculeCount;
 
   /**
    * Initialize a DJL UMA evaluator using the default model path and the model's own cutoff.
@@ -181,6 +184,7 @@ public final class UMAForce extends MLPForce {
     this.task = configuration.metadata().path("task_name").asText();
     this.fixedCharge = configuration.metadata().path("fixed_charge").asInt();
     this.fixedSpin = configuration.metadata().path("fixed_spin").asInt();
+    this.moleculeCount = (int) Arrays.stream(this.atoms).mapToInt(Atom::getMoleculeNumber).distinct().count();
     this.atomicNumbers = new long[nAtoms];
     for (int i = 0; i < nAtoms; i++) {
       atomicNumbers[i] = atoms[i].getAtomicNumber();
@@ -205,6 +209,31 @@ public final class UMAForce extends MLPForce {
     ensureOpen();
     return new UMAForce(validateConfiguration(isolatedAtoms, null, modelPath, cutoff, device),
         null, modelPath, model);
+  }
+
+  /**
+   * Subtract a constant from the model's energy. UMA energies are total energies, about -4200 kcal/mol
+   * for one molecule of ROY with the {@code omc} task. A reference brings them near those of a force
+   * field, which matters if both are topologies of one alchemical path. Forces do not change.
+   *
+   * @param referenceEnergy Reference energy, in kcal/mol per molecule.
+   */
+  public synchronized void setReferenceEnergy(double referenceEnergy) {
+    if (!Double.isFinite(referenceEnergy)) {
+      throw new IllegalArgumentException("The UMA reference energy must be finite.");
+    }
+    this.referenceEnergy = referenceEnergy;
+    hasEvaluation = false;
+  }
+
+  /** {@inheritDoc} Also log the reference energy if there is one. */
+  @Override
+  public void logSummary(MLPInteractionMode mode) {
+    super.logSummary(mode);
+    if (referenceEnergy != 0.0) {
+      logger.info(format("  Reference Energy: %.4f kcal/mol per molecule (%d molecules)",
+          referenceEnergy, moleculeCount));
+    }
   }
 
   private record ValidatedConfiguration(Atom[] atoms, Device device, JsonNode metadata,
@@ -584,7 +613,7 @@ public final class UMAForce extends MLPForce {
         logger.fine(format(" UMA TorchScript: %7.4f (sec)", torchScriptTime * NS2SEC));
       }
       evaluatedCell = currentCellState;
-      return energyEV * EV_TO_KCAL_PER_MOL;
+      return energyEV * EV_TO_KCAL_PER_MOL - moleculeCount * referenceEnergy;
     } catch (RuntimeException e) {
       logger.log(Level.SEVERE, "DJL UMA evaluation failed.", e);
       throw new IllegalStateException("DJL UMA evaluation failed: " + e.getMessage(), e);

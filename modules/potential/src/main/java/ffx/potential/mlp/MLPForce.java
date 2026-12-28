@@ -301,11 +301,13 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
         MLPDevice.Resolution resolution = MLPDevice.resolve(forceField.getProperties());
         // Task, charge and spin are fixed in the exported artifact (see its metadata).
         Path moleculePath = HybridMLPForce.getMoleculeTorchScriptPath(forceField);
+        double crystalReference = forceField.getDouble("UMA_CRYSTAL_REFERENCE_ENERGY", 0.0);
         MLPForce force;
         if (moleculePath == null) {
-          force = new UMAForce(atoms, crystal, torchScriptPath, cutoff, resolution.device());
+          UMAForce umaForce = new UMAForce(atoms, crystal, torchScriptPath, cutoff, resolution.device());
+          umaForce.setReferenceEnergy(crystalReference);
+          force = umaForce;
         } else {
-          double crystalReference = forceField.getDouble("UMA_CRYSTAL_REFERENCE_ENERGY", 0.0);
           double moleculeReference = forceField.getDouble("UMA_MOLECULE_REFERENCE_ENERGY", 0.0);
           force = new HybridMLPForce(atoms, crystal, torchScriptPath, moleculePath, cutoff,
               resolution.device(), crystalReference, moleculeReference);
