@@ -67,11 +67,8 @@ import ffx.potential.bonded.UreyBradley;
 import ffx.potential.constraint.CcmaConstraint;
 import ffx.potential.constraint.SettleConstraint;
 import ffx.potential.extended.ExtendedSystem;
-import ffx.potential.mlp.AIMNet2Force;
-import ffx.potential.mlp.MACEForce;
 import ffx.potential.mlp.MLPInteractionMode;
 import ffx.potential.mlp.MLPForce;
-import ffx.potential.mlp.UMAForce;
 import ffx.potential.nonbonded.COMRestraint;
 import ffx.potential.nonbonded.GeneralizedKirkwood;
 import ffx.potential.nonbonded.NCSRestraint;
@@ -2741,12 +2738,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
    */
   public void setCrystal(Crystal crystal, boolean checkReplicatesCell) {
     Crystal mlpCrystal = mlpInteractionPolicy.getMlpCrystal(crystal);
-    if (mlpForce instanceof AIMNet2Force aimnet2Force) {
-      aimnet2Force.setCrystal(mlpCrystal);
-    } else if (mlpForce instanceof MACEForce maceForce) {
-      maceForce.setCrystal(mlpCrystal);
-    } else if (mlpForce instanceof UMAForce umaForce) {
-      umaForce.setCrystal(mlpCrystal);
+    if (mlpForce != null) {
+      mlpForce.setCrystal(mlpCrystal);
     }
     if (checkReplicatesCell) {
       this.crystal = ReplicatesCrystal.replicatesCrystalFactory(crystal.getUnitCell(), cutOff2);

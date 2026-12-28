@@ -68,6 +68,38 @@ The cutoff and supported elements come from the file. These versions describe th
 environment; CUDA has not been qualified yet. FFX logs a warning if the file's recorded torch
 version differs from the libtorch it loaded.
 
+### Hybrid: one model for the crystal and another for its molecules
+
+The `omc` task describes how molecules pack, and the `omol` task describes the energy of each
+molecule better. `HybridMLPForce` combines them for a P1 crystal:
+
+```text
+E = E_omc(crystal) + sum over molecules [E_omol(molecule) - E_omc(molecule)]
+```
+
+Each molecule is evaluated on its own, without its neighbors or periodic images. The hybrid is used
+if a model for the molecules is given:
+
+```properties
+umaterm true
+mlp-interactions all
+torchscript UMA-S-OMC-1p2p1_f64.pt
+uma-molecule-torchscript UMA-S-OMOL-1p2p1-ft-d4rev_f64.pt
+uma-crystal-reference-energy -4226.7442
+uma-molecule-reference-energy -738081.1006
+```
+
+- **Reference energies** (kcal/mol per molecule, default 0) are constants that are subtracted from each
+  model. Without them, the two models differ by about -734,000 kcal/mol per ROY molecule. The values
+  above are the sums of the models' element reference energies for ROY (C12H9N3O2S). Use the same
+  values for every structure that is compared.
+- **Lambda** scales only the sum over molecules, so lambda = 0 is the crystal model and lambda = 1 is
+  the hybrid. This applies only if `lambdaterm` is true.
+- **Dual topology**, for example AMOEBA at one end and the hybrid at the other: give the settings above
+  only in the properties file of the hybrid topology, not with `-D`, which applies to both topologies.
+  Without softcore atoms the energy is linear in lambda, and lambda = 1 is the first topology.
+- **Limits:** a periodic P1 cell of whole, neutral, closed-shell molecules. Other systems are rejected.
+
 ## Tests
 
 ```bash

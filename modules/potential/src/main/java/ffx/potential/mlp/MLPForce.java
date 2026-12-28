@@ -42,6 +42,7 @@ import ai.djl.engine.Engine;
 import ai.djl.ndarray.NDList;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
+import ai.djl.pytorch.engine.PtNDManager;
 import ai.djl.pytorch.engine.PtSymbolBlock;
 import ai.djl.pytorch.jni.IValueUtils;
 import ai.djl.pytorch.jni.JniUtils;
@@ -138,13 +139,17 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
    * The device is validated against {@code supportedDevices} and CUDA availability, and DJL's actual
    * placement is verified after loading.
    * <p>
-   * {@code trainParam=true} is required: it only keeps the parameters' {@code requires_grad} set,
-   * and the exported TorchScript autograd (forces computed inside the graph) fails without it
-   * (verified for AIMNet2, MACE and UMA with DJL 0.41.0 / libtorch 2.7.1). It does <em>not</em> put
-   * the module in training mode: DJL leaves the loaded module with {@code training=False} for both
-   * settings (unlike {@code torch.jit.load} in Python), so dropout/batch-norm style layers behave
-   * as in evaluation. {@link JniUtils#enableInferenceMode} is called anyway to make that explicit
-   * and robust to a future DJL default. See {@code MLPTrainParamTest}.
+   * {@code trainParam=true} is required, although nothing is trained: with {@code false} DJL 0.41.0
+   * loads the weights as LibTorch inference tensors, which cannot take part in the backward pass that
+   * gives the forces. The weights are then frozen, because the backward pass would otherwise also
+   * compute a gradient for every weight. Those gradients are never used, but for UMA (291 million
+   * weights) they took most of the time of a small system on a CPU, and as much memory as the model.
+   * <p>
+   * {@code trainParam} does not control training mode: DJL leaves the loaded module with
+   * {@code training=False} for both settings (unlike {@code torch.jit.load} in Python), so
+   * dropout/batch-norm style layers behave as in evaluation. {@link JniUtils#enableInferenceMode} is
+   * called anyway to make that explicit and robust to a future DJL default. See
+   * {@code MLPTrainParamTest}.
    *
    * @param modelName        Model name for messages (e.g. {@code AIMNet2}).
    * @param path             TorchScript file.
@@ -167,7 +172,11 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
           .optOption("trainParam", "true").optTranslator(new NoopTranslator())
           .build().loadModel();
       MLPDevice.verifyPlacement(modelName, device, loadedModel.getNDManager().getDevice());
-      JniUtils.enableInferenceMode((PtSymbolBlock) loadedModel.getBlock());
+      PtSymbolBlock block = (PtSymbolBlock) loadedModel.getBlock();
+      JniUtils.enableInferenceMode(block);
+      try (PtNDManager scope = (PtNDManager) loadedModel.getNDManager().newSubManager()) {
+        JniUtils.moduleGetParams(block, scope).forEach(weight -> weight.setRequiresGradient(false));
+      }
       return loadedModel;
     } catch (Exception exception) {
       if (loadedModel != null) {
@@ -291,7 +300,16 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
         Double cutoff = forceField.hasProperty("UMA_CUTOFF") ? forceField.getDouble("UMA_CUTOFF", 0.0) : null;
         MLPDevice.Resolution resolution = MLPDevice.resolve(forceField.getProperties());
         // Task, charge and spin are fixed in the exported artifact (see its metadata).
-        UMAForce force = new UMAForce(atoms, crystal, torchScriptPath, cutoff, resolution.device());
+        Path moleculePath = HybridMLPForce.getMoleculeTorchScriptPath(forceField);
+        MLPForce force;
+        if (moleculePath == null) {
+          force = new UMAForce(atoms, crystal, torchScriptPath, cutoff, resolution.device());
+        } else {
+          double crystalReference = forceField.getDouble("UMA_CRYSTAL_REFERENCE_ENERGY", 0.0);
+          double moleculeReference = forceField.getDouble("UMA_MOLECULE_REFERENCE_ENERGY", 0.0);
+          force = new HybridMLPForce(atoms, crystal, torchScriptPath, moleculePath, cutoff,
+              resolution.device(), crystalReference, moleculeReference);
+        }
         force.setDeviceSource(resolution.source());
         yield force;
       }
@@ -467,13 +485,20 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
     logger.info(String.join("\n",
         "",
         " MLP Force: " + getModelName(),
-        "  Device: " + MLPDevice.describe(device)
-            + ("default".equals(deviceSource) || "explicit".equals(deviceSource) ? "" : " (" + deviceSource + ")")
-            + DeviceSelection.describeProcess(),
+        "  Device: " + deviceDescription(),
         "  TorchScript: " + (torchScriptPath == null ? "(unknown)" : torchScriptPath.toAbsolutePath().normalize()),
         "  Cutoff: " + (cutoffDescription == null ? "(unknown)" : cutoffDescription),
         "  Precision: " + precisionDescription(metadataNode),
         "  Interaction Mode: " + (mode.isAsu() ? "ASU" : "All")));
+  }
+
+  /**
+   * Describe the execution device and where that choice came from, for {@link #logSummary}.
+   */
+  final String deviceDescription() {
+    return MLPDevice.describe(device)
+        + ("default".equals(deviceSource) || "explicit".equals(deviceSource) ? "" : " (" + deviceSource + ")")
+        + DeviceSelection.describeProcess();
   }
 
   /**
@@ -658,6 +683,13 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
    * @return Unscaled potential energy in kcal/mol.
    */
   protected abstract double evaluateModel(double[] coordinates, @Nullable double[] gradient);
+
+  /**
+   * Replace the boundary conditions and discard retained lambda derivatives.
+   *
+   * @param crystal Crystal to use, or {@code null} for an isolated system.
+   */
+  public abstract void setCrystal(@Nullable Crystal crystal);
 
   /**
    * Return the hardware device used for model evaluation.
@@ -884,10 +916,29 @@ public abstract class MLPForce implements Closeable, AutoCloseable, LambdaInterf
       for (int i = 0; i < coordinateCount; i++) {
         gradient[i] = lambda * cachedGradient[i];
       }
+      addLambdaIndependentGradient(gradient);
     }
     cachedEnergy = rawEnergy;
     hasEvaluation = true;
-    return lambda * cachedEnergy;
+    return lambda * cachedEnergy + getLambdaIndependentEnergy();
+  }
+
+  /**
+   * The part of the last evaluation's energy that lambda does not scale. It is zero unless a subclass
+   * overrides it, so lambda scales the whole energy by default.
+   *
+   * @return Energy in kcal/mol.
+   */
+  protected double getLambdaIndependentEnergy() {
+    return 0.0;
+  }
+
+  /**
+   * Add the gradient of {@link #getLambdaIndependentEnergy()}. The default adds nothing.
+   *
+   * @param gradient Gradient to add to, in kcal/mol/Angstrom.
+   */
+  protected void addLambdaIndependentGradient(double[] gradient) {
   }
 
   /**

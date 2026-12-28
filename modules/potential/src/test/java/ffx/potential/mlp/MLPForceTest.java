@@ -41,6 +41,7 @@ import ai.djl.Device;
 import ai.djl.engine.Engine;
 import ai.djl.ndarray.types.DataType;
 import com.fasterxml.jackson.databind.JsonNode;
+import ffx.crystal.Crystal;
 import ffx.potential.bonded.Atom;
 import ffx.potential.parameters.AtomType;
 import ffx.potential.utils.PotentialTest;
@@ -116,6 +117,46 @@ public class MLPForceTest extends PotentialTest {
         System.arraycopy(baseForces, 0, gradient, 0, coordinateCount);
       }
       return baseEnergy;
+    }
+
+    @Override
+    public void setCrystal(@Nullable Crystal crystal) {
+      // This model does not depend on the boundary conditions.
+    }
+  }
+
+  /** Lambda does not scale the first part of this energy. */
+  private static class DummyFixedPartForce extends DummyMLPForce {
+
+    DummyFixedPartForce(Atom[] atoms, double baseEnergy, double[] baseForces) {
+      super(atoms, baseEnergy, baseForces);
+    }
+
+    @Override
+    protected double getLambdaIndependentEnergy() {
+      return -7.0;
+    }
+
+    @Override
+    protected void addLambdaIndependentGradient(double[] gradient) {
+      for (int i = 0; i < coordinateCount; i++) {
+        gradient[i] += 0.5;
+      }
+    }
+  }
+
+  @Test
+  public void testLambdaIndependentEnergy() {
+    try (DummyMLPForce force = new DummyFixedPartForce(createAtoms(1), 10.0, new double[]{1.0, 2.0, 3.0})) {
+      force.setLambda(0.25);
+      double[] gradient = new double[3];
+      assertEquals(-4.5, force.energyAndGradient(new double[3], gradient), 1.0e-12);
+      assertEquals(-4.5, force.energy(new double[3]), 1.0e-12);
+      org.junit.Assert.assertArrayEquals(new double[]{0.75, 1.0, 1.25}, gradient, 1.0e-12);
+      assertEquals(10.0, force.getdEdL(), 1.0e-12);
+      double[] mixed = new double[3];
+      force.getdEdXdL(mixed);
+      org.junit.Assert.assertArrayEquals(new double[]{1.0, 2.0, 3.0}, mixed, 1.0e-12);
     }
   }
 

@@ -104,6 +104,9 @@ public final class UMAForce extends MLPForce {
   private final String task;
   private final int fixedCharge;
   private final int fixedSpin;
+  private final Path modelPath;
+  /** False if the model belongs to another evaluator, which must close it. */
+  private final boolean ownsModel;
   private final double[] cachedVirial = new double[9];
   private Crystal crystal;
   private double[] evaluatedCell;
@@ -162,13 +165,16 @@ public final class UMAForce extends MLPForce {
    */
   public UMAForce(Atom[] atoms, @Nullable Crystal crystal, Path torchScriptPath,
       @Nullable Double cutoff, @Nullable Device device) {
-    this(validateConfiguration(atoms, crystal, torchScriptPath, cutoff, device), crystal, torchScriptPath);
+    this(validateConfiguration(atoms, crystal, torchScriptPath, cutoff, device), crystal, torchScriptPath, null);
   }
 
   private UMAForce(ValidatedConfiguration configuration, @Nullable Crystal crystal,
-                   Path torchScriptPath) {
-    super(configuration.atoms(), loadModel(torchScriptPath, configuration.device()),
+                   Path torchScriptPath, @Nullable ZooModel<NDList, NDList> sharedModel) {
+    super(configuration.atoms(),
+        sharedModel != null ? sharedModel : loadModel(torchScriptPath, configuration.device()),
         configuration.device(), DataType.FLOAT64, configuration.metadata());
+    this.modelPath = torchScriptPath;
+    this.ownsModel = sharedModel == null;
     this.crystal = crystal;
     this.cutoff = configuration.cutoff();
     this.neighborList = new MLPNeighborList(cutoff);
@@ -185,6 +191,20 @@ public final class UMAForce extends MLPForce {
     setSummary(torchScriptPath, String.format("%.1f Angstroms", cutoff));
     logger.fine(String.format(" UMA task: %s; charge: %d; spin multiplicity: %d (fixed in the exported artifact)",
         task, fixedCharge, fixedSpin));
+  }
+
+  /**
+   * Create an evaluator for other atoms, without periodic images, that uses the model this evaluator
+   * has loaded. Closing the new evaluator does not release the model, and it must not be used after
+   * this evaluator is closed.
+   *
+   * @param isolatedAtoms Atoms of the isolated system, in evaluation order.
+   * @return An evaluator that shares this evaluator's model.
+   */
+  UMAForce shareModel(Atom[] isolatedAtoms) {
+    ensureOpen();
+    return new UMAForce(validateConfiguration(isolatedAtoms, null, modelPath, cutoff, device),
+        null, modelPath, model);
   }
 
   private record ValidatedConfiguration(Atom[] atoms, Device device, JsonNode metadata,
@@ -362,12 +382,16 @@ public final class UMAForce extends MLPForce {
         "uma.torchscript", "torchscript");
   }
 
-  /** Release the neighbor-list threads, then the model. */
+  /** Release the neighbor-list threads, then the model unless another evaluator owns it. */
   @Override
   public synchronized void close() {
     if (!closed) {
       neighborList.close();
-      super.close();
+      if (ownsModel) {
+        super.close();
+      } else {
+        closed = true;
+      }
     }
   }
 
@@ -402,7 +426,8 @@ public final class UMAForce extends MLPForce {
     return crystal;
   }
 
-  /** Replace the boundary conditions and invalidate cached lambda derivatives. */
+  /** {@inheritDoc} */
+  @Override
   public synchronized void setCrystal(@Nullable Crystal crystal) {
     ensureOpen();
     MLPNeighborList.validateSpaceGroup(crystal == null ? null : crystal.getUnitCell());

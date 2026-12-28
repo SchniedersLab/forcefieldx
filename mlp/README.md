@@ -31,6 +31,9 @@ The `MLP Force` block in the log shows the full path of the model in use. For Pa
 more than one node, set the variable in a file that is read by non-interactive shells (e.g.
 `~/.bashrc`), because processes on other nodes are started with `ssh`.
 
+Two UMA models can be combined, one for a crystal and one for its molecules; see
+[README-UMA.md](README-UMA.md).
+
 ## Interaction modes
 
 Set `mlp-interactions` to `all` or `asu`:

@@ -92,6 +92,20 @@ public final class TorchScriptModelPath {
    */
   public static Path resolve(String modelFileName, @Nullable ForceField forceField,
       String... propertyNames) {
+    Path configured = resolveIfConfigured(forceField, propertyNames);
+    return configured != null ? configured : resolveDefault(modelFileName);
+  }
+
+  /**
+   * Resolve the path of an optional model, checking system properties before Force Field properties.
+   *
+   * @param forceField Force Field configuration, or {@code null}.
+   * @param propertyNames System property names in priority order, as for
+   *                      {@link #resolve(String, ForceField, String...)}.
+   * @return The path of the model, or {@code null} if none of the properties is set.
+   */
+  @Nullable
+  static Path resolveIfConfigured(@Nullable ForceField forceField, String... propertyNames) {
     for (String propertyName : propertyNames) {
       String propertyValue = System.getProperty(propertyName);
       if (propertyValue != null && !propertyValue.isBlank()) {
@@ -107,7 +121,7 @@ public final class TorchScriptModelPath {
         }
       }
     }
-    return resolveDefault(modelFileName);
+    return null;
   }
 
   private static Path resolveConfigured(String modelPath) {

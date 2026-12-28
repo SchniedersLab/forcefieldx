@@ -48,6 +48,7 @@ python/*.pt
 /mlp/__pycache__
 /mlp/*.pt
 /mlp/*.model
+/mlp/README-Future.md
 
 bin/native-image
 bin/reports

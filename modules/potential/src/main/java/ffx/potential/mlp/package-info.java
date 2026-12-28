@@ -40,6 +40,8 @@
  * Machine-learned interatomic potentials (MLPs) evaluated through the Deep Java Library (DJL) from
  * TorchScript exports: {@link ffx.potential.mlp.AIMNet2Force}, {@link ffx.potential.mlp.MACEForce}
  * and {@link ffx.potential.mlp.UMAForce}, all derived from {@link ffx.potential.mlp.MLPForce}.
+ * {@link ffx.potential.mlp.HybridMLPForce} combines one UMA model for a crystal with another for the
+ * energy of each molecule.
  * <p>
  * The exports (interface version 1) are <em>energy only</em> with a float64 Java interface: forces
  * and the virial are obtained in Java with one forward and one backward pass using a strain tensor.

@@ -321,9 +321,8 @@ public final class AIMNet2Force extends MLPForce {
     return crystal;
   }
 
-  /**
-   * Replace the boundary conditions and discard retained lambda derivatives.
-   */
+  /** {@inheritDoc} */
+  @Override
   public synchronized void setCrystal(@Nullable Crystal crystal) {
     ensureOpen();
     MLPNeighborList.validateSpaceGroup(crystal == null ? null : crystal.getUnitCell());
