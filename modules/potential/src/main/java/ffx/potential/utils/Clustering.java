@@ -171,7 +171,8 @@ public class Clustering {
       }
       List<CentroidCluster<Conformation>> clusters = new ArrayList<>();
       while (!remaining.isEmpty()) {
-        int seed = (int) floor(random() * (remaining.size() - 1));
+        // Any of the remaining conformations can be the seed of the next cluster.
+        int seed = (int) floor(random() * remaining.size());
         int index = remaining.get(seed);
         CentroidCluster<Conformation> cluster = new CentroidCluster<>(
             new Conformation(distMatrix.get(index), index));
@@ -187,7 +188,8 @@ public class Clustering {
                   row.length));
         }
         for (int j = 0; j < dim; j++) {
-          if (row[j] < tolerance && remaining.contains(j)) {
+          // The seed is always part of its cluster, even if the tolerance is zero.
+          if ((j == index || row[j] < tolerance) && remaining.contains(j)) {
             cluster.addPoint(new Conformation(distMatrix.get(j), j));
             if (!remaining.remove((Integer) j)) {
               log.warning(

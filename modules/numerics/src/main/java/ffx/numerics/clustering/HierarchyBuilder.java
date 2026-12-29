@@ -39,7 +39,9 @@ package ffx.numerics.clustering;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Performs agglomerative steps to build a clustering hierarchy from an initial set
@@ -53,6 +55,10 @@ public class HierarchyBuilder {
 
   private final DistanceMap distances;
   private final List<Cluster> clusters;
+  /**
+   * Names of the initial clusters, which cannot be used for merged clusters.
+   */
+  private final Set<String> initialNames = new HashSet<>();
   private int globalClusterIndex = 0;
 
   /**
@@ -82,6 +88,9 @@ public class HierarchyBuilder {
   public HierarchyBuilder(List<Cluster> clusters, DistanceMap distances) {
     this.clusters = clusters;
     this.distances = distances;
+    for (Cluster cluster : clusters) {
+      initialNames.add(cluster.getName());
+    }
   }
 
   /**
@@ -103,45 +112,52 @@ public class HierarchyBuilder {
    * Performs one agglomerative step by merging the two closest clusters and updating linkages.
    *
    * @param linkageStrategy strategy to compute new distances to the merged cluster
+   * @throws IllegalStateException if there is no pair of clusters left to merge
    */
   public void agglomerate(LinkageStrategy linkageStrategy) {
     ClusterPair minDistLink = distances.removeFirst();
-    if (minDistLink != null) {
-      clusters.remove(minDistLink.getrCluster());
-      clusters.remove(minDistLink.getlCluster());
-
-      Cluster oldClusterL = minDistLink.getlCluster();
-      Cluster oldClusterR = minDistLink.getrCluster();
-      Cluster newCluster = minDistLink.agglomerate(++globalClusterIndex);
-
-      for (Cluster iClust : clusters) {
-        ClusterPair link1 = findByClusters(iClust, oldClusterL);
-        ClusterPair link2 = findByClusters(iClust, oldClusterR);
-        ClusterPair newLinkage = new ClusterPair();
-        newLinkage.setlCluster(iClust);
-        newLinkage.setrCluster(newCluster);
-        Collection<Distance> distanceValues = new ArrayList<>();
-
-        if (link1 != null) {
-          Double distVal = link1.getLinkageDistance();
-          Double weightVal = link1.getOtherCluster(iClust).getWeightValue();
-          distanceValues.add(new Distance(distVal, weightVal));
-          distances.remove(link1);
-        }
-        if (link2 != null) {
-          Double distVal = link2.getLinkageDistance();
-          Double weightVal = link2.getOtherCluster(iClust).getWeightValue();
-          distanceValues.add(new Distance(distVal, weightVal));
-          distances.remove(link2);
-        }
-
-        Distance newDistance = linkageStrategy.calculateDistance(distanceValues);
-
-        newLinkage.setLinkageDistance(newDistance.getDistance());
-        distances.add(newLinkage);
-      }
-      clusters.add(newCluster);
+    if (minDistLink == null) {
+      throw new IllegalStateException("No distances between the remaining " + clusters.size() + " clusters");
     }
+
+    clusters.remove(minDistLink.getrCluster());
+    clusters.remove(minDistLink.getlCluster());
+
+    Cluster oldClusterL = minDistLink.getlCluster();
+    Cluster oldClusterR = minDistLink.getrCluster();
+    // Clusters are identified by name, so skip a generated name that is also an input name.
+    Cluster newCluster;
+    do {
+      newCluster = minDistLink.agglomerate(++globalClusterIndex);
+    } while (initialNames.contains(newCluster.getName()));
+
+    for (Cluster iClust : clusters) {
+      ClusterPair link1 = findByClusters(iClust, oldClusterL);
+      ClusterPair link2 = findByClusters(iClust, oldClusterR);
+      ClusterPair newLinkage = new ClusterPair();
+      newLinkage.setlCluster(iClust);
+      newLinkage.setrCluster(newCluster);
+      Collection<Distance> distanceValues = new ArrayList<>();
+
+      if (link1 != null) {
+        Double distVal = link1.getLinkageDistance();
+        Double weightVal = link1.getOtherCluster(iClust).getWeightValue();
+        distanceValues.add(new Distance(distVal, weightVal));
+        distances.remove(link1);
+      }
+      if (link2 != null) {
+        Double distVal = link2.getLinkageDistance();
+        Double weightVal = link2.getOtherCluster(iClust).getWeightValue();
+        distanceValues.add(new Distance(distVal, weightVal));
+        distances.remove(link2);
+      }
+
+      Distance newDistance = linkageStrategy.calculateDistance(distanceValues);
+
+      newLinkage.setLinkageDistance(newDistance.getDistance());
+      distances.add(newLinkage);
+    }
+    clusters.add(newCluster);
   }
 
   private ClusterPair findByClusters(Cluster c1, Cluster c2) {

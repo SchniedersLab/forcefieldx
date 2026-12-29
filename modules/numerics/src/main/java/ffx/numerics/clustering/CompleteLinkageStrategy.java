@@ -52,7 +52,7 @@ public class CompleteLinkageStrategy implements LinkageStrategy {
   /**
    * Computes the complete-linkage distance, i.e., the maximum of provided distances.
    *
-   * @param distances collection of pairwise distances between cluster members
+   * @param distances collection of distances to the merged clusters
    * @return a Distance whose value is the maximum of the inputs
    */
   @Override

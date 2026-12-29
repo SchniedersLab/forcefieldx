@@ -49,11 +49,11 @@ import java.util.Collection;
 public interface LinkageStrategy {
 
   /**
-   * Computes the linkage distance between two clusters from a collection of pairwise distances
-   * between their members (and possibly weights).
+   * Computes the linkage distance between a newly merged cluster and another cluster.
    *
-   * @param distances the collection of pairwise distances contributing to this linkage
-   * @return the aggregated distance according to the strategy
+   * @param distances the distances from the two clusters that were merged to the other cluster; the
+   *                  weight of each distance is the total weight of that merged cluster
+   * @return the aggregated distance according to the strategy, or NaN if there are no distances
    */
   Distance calculateDistance(Collection<Distance> distances);
 }

@@ -293,11 +293,12 @@ public class Cluster {
   }
 
   /**
-   * Serializes this cluster subtree into a simple Newick-like string.
-   * The first child is annotated with distance, the second with weight.
+   * Serializes this cluster subtree into the Newick format (without the final semicolon).
+   * The length of the branch to each child is the linkage distance of this cluster minus the
+   * linkage distance of the child, so the root to leaf distance is the linkage distance of the root.
    *
    * @param indent indentation spaces to include (for readability)
-   * @return a Newick-like representation of this subtree
+   * @return a Newick representation of this subtree
    */
   public String toNewickString(int indent) {
     StringBuilder cdtString = new StringBuilder();
@@ -314,11 +315,9 @@ public class Cluster {
 
     boolean firstChild = true;
     for (Cluster child : children) {
+      if (!firstChild) cdtString.append(",");
       cdtString.append(child.toNewickString(indent));
-      String distanceString = distance.getDistance().toString().replace(",", ".");
-      String weightString = distance.getWeight().toString().replace(",", ".");
-      if (firstChild) cdtString.append(":").append(distanceString).append(",");
-      else cdtString.append(":").append(weightString);
+      cdtString.append(":").append(getDistanceValue() - child.getDistanceValue());
 
       firstChild = false;
     }

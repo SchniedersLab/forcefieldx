@@ -48,6 +48,9 @@ import java.util.logging.Logger;
  * Container for linkages
  * with the minimal methods needed in the package
  * Created by Alexandre Masselot on 7/18/14.
+ * <p>
+ * Removing an arbitrary entry from a priority queue is slow, so removed pairs are only marked and
+ * stay in the queue until they reach its head. All methods ignore the marked pairs.
  *
  * @author Lars Behnke, 2013
  * @author Michael J. Schnieders
@@ -57,17 +60,43 @@ public class DistanceMap {
 
   public static final Logger logger = Logger.getLogger(DistanceMap.class.getName());
 
-  private final Map<String, Item> pairHash;
+  private final Map<Key, Item> pairHash;
   private final PriorityQueue<Item> data;
 
-  private class Item implements Comparable<Item> {
+  /**
+   * The names of two clusters in alphabetical order, which identify a pair of clusters.
+   */
+  private record Key(String first, String second) {
+
+    static Key of(Cluster c1, Cluster c2) {
+      String name1 = c1.getName();
+      String name2 = c2.getName();
+      return name1.compareTo(name2) < 0 ? new Key(name1, name2) : new Key(name2, name1);
+    }
+
+    /**
+     * String hash codes are polynomials in 31, so the default hash code of a record, which also
+     * multiplies by 31, would give many equal values for names that are numbers.
+     */
+    @Override
+    public int hashCode() {
+      return first.hashCode() * 0x9E3779B9 + second.hashCode();
+    }
+
+    @Override
+    public String toString() {
+      return first + "~~~" + second;
+    }
+  }
+
+  private static class Item implements Comparable<Item> {
     final ClusterPair pair;
-    final String hash;
+    final Key key;
     boolean removed = false;
 
     Item(ClusterPair p) {
       pair = p;
-      hash = hashCodePair(p);
+      key = Key.of(p.getlCluster(), p.getrCluster());
     }
 
     @Override
@@ -77,7 +106,7 @@ public class DistanceMap {
 
     @Override
     public String toString() {
-      return hash;
+      return key.toString();
     }
   }
 
@@ -92,9 +121,11 @@ public class DistanceMap {
    * @return list of ClusterPair entries in this map
    */
   public List<ClusterPair> list() {
-    List<ClusterPair> l = new ArrayList<>(data.size());
-    for (Item clusterPair : data) {
-      l.add(clusterPair.pair);
+    List<ClusterPair> l = new ArrayList<>(pairHash.size());
+    for (Item item : data) {
+      if (!item.removed) {
+        l.add(item.pair);
+      }
     }
     return l;
   }
@@ -107,8 +138,7 @@ public class DistanceMap {
    * @return the matching ClusterPair, or null if absent
    */
   public ClusterPair findByCodePair(Cluster c1, Cluster c2) {
-    String inCode = hashCodePair(c1, c2);
-    Item item = pairHash.get(inCode);
+    Item item = pairHash.get(Key.of(c1, c2));
     return item == null ? null : item.pair;
   }
 
@@ -118,16 +148,13 @@ public class DistanceMap {
    * @return the next ClusterPair, or null if none
    */
   public ClusterPair removeFirst() {
+    discardRemovedItems();
     Item poll = data.poll();
-    while (poll != null && poll.removed) {
-      poll = data.poll();
-    }
     if (poll == null) {
       return null;
     }
-    ClusterPair link = poll.pair;
-    pairHash.remove(poll.hash);
-    return link;
+    pairHash.remove(poll.key);
+    return poll.pair;
   }
 
   /**
@@ -137,7 +164,7 @@ public class DistanceMap {
    * @return true if the pair was present and marked removed; false otherwise
    */
   public boolean remove(ClusterPair link) {
-    Item remove = pairHash.remove(hashCodePair(link));
+    Item remove = pairHash.remove(Key.of(link.getlCluster(), link.getrCluster()));
     if (remove == null) {
       return false;
     }
@@ -154,13 +181,13 @@ public class DistanceMap {
    */
   public boolean add(ClusterPair link) {
     Item e = new Item(link);
-    Item existingItem = pairHash.get(e.hash);
+    Item existingItem = pairHash.get(e.key);
     if (existingItem != null) {
-      logger.info("hashCode = " + existingItem.hash +
+      logger.info("hashCode = " + existingItem.key +
           " adding redundant link:" + link + " (exist:" + existingItem + ")");
       return false;
     } else {
-      pairHash.put(e.hash, e);
+      pairHash.put(e.key, e);
       data.add(e);
       return true;
     }
@@ -172,6 +199,7 @@ public class DistanceMap {
    * @return the smallest linkage distance, or null if empty
    */
   public Double minDist() {
+    discardRemovedItems();
     Item peek = data.peek();
     if (peek != null)
       return peek.pair.getLinkageDistance();
@@ -180,28 +208,16 @@ public class DistanceMap {
   }
 
   /**
-   * Compute some kind of unique ID for a given cluster pair.
-   *
-   * @return The ID
+   * Discard marked items at the head of the queue, so that its head is a current pair.
    */
-  private String hashCodePair(ClusterPair link) {
-    return hashCodePair(link.getlCluster(), link.getrCluster());
-  }
-
-  private String hashCodePair(Cluster lCluster, Cluster rCluster) {
-    return hashCodePairNames(lCluster.getName(), rCluster.getName());
-  }
-
-  private String hashCodePairNames(String lName, String rName) {
-    if (lName.compareTo(rName) < 0) {
-      return lName + "~~~" + rName;//getlCluster().hashCode() + 31 * (getrCluster().hashCode());
-    } else {
-      return rName + "~~~" + lName;//return getrCluster().hashCode() + 31 * (getlCluster().hashCode());
+  private void discardRemovedItems() {
+    while (!data.isEmpty() && data.peek().removed) {
+      data.poll();
     }
   }
 
   @Override
   public String toString() {
-    return data.toString();
+    return list().toString();
   }
 }

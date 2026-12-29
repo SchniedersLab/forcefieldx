@@ -38,8 +38,9 @@
 package ffx.numerics.clustering;
 
 /**
- * Immutable-like holder describing a pair of clusters and the linkage distance
- * between them; used as entries within the DistanceMap during agglomeration.
+ * Holder describing a pair of clusters and the linkage distance between them; used as
+ * entries within the DistanceMap during agglomeration. The clusters and the distance must
+ * not be changed while the pair is in a DistanceMap, which is ordered by distance.
  *
  * @author Lars Behnke, 2013
  * @author Michael J. Schnieders
@@ -145,20 +146,17 @@ public class ClusterPair implements Comparable<ClusterPair> {
 
 
   /**
+   * Compares by linkage distance. Pairs without a distance are last.
+   * <p>
    * {@inheritDoc}
    */
   @Override
   public int compareTo(ClusterPair o) {
-    int result;
-    if (o == null || o.getLinkageDistance() == null) {
-      result = -1;
-    } else if (getLinkageDistance() == null) {
-      result = 1;
-    } else {
-      result = getLinkageDistance().compareTo(o.getLinkageDistance());
+    Double otherDistance = o.getLinkageDistance();
+    if (linkageDistance == null || otherDistance == null) {
+      return Boolean.compare(linkageDistance == null, otherDistance == null);
     }
-
-    return result;
+    return linkageDistance.compareTo(otherDistance);
   }
 
   /**

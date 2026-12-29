@@ -40,8 +40,12 @@ package ffx.numerics.clustering;
 import java.util.Collection;
 
 /**
- * Linkage strategy that uses the arithmetic mean of pairwise distances between
- * cluster members (UPGMA/average linkage).
+ * Linkage strategy that uses the arithmetic mean of the distances from the two merged clusters,
+ * regardless of the size of these clusters. This is known as WPGMA (McQuitty) and is the "weighted"
+ * method of SciPy.
+ * <p>
+ * For UPGMA, i.e., the mean over all pairs of cluster members and the "average" method of SciPy, use
+ * the {@link WeightedLinkageStrategy}.
  *
  * @author Lars Behnke, 2013
  * @author Michael J. Schnieders
@@ -52,22 +56,17 @@ public class AverageLinkageStrategy implements LinkageStrategy {
   /**
    * Computes the average of the provided distances.
    *
-   * @param distances collection of pairwise distances between cluster members
-   * @return a Distance whose value is the arithmetic mean of the inputs
+   * @param distances collection of distances to the merged clusters
+   * @return a Distance whose value is the arithmetic mean of the inputs, or NaN if there are none
    */
   @Override
   public Distance calculateDistance(Collection<Distance> distances) {
     double sum = 0;
-    double result;
 
     for (Distance dist : distances) {
       sum += dist.getDistance();
     }
-    if (!distances.isEmpty()) {
-      result = sum / distances.size();
-    } else {
-      result = 0.0;
-    }
-    return new Distance(result);
+    // NaN for an empty collection, because clusters without a known distance are merged last.
+    return new Distance(sum / distances.size());
   }
 }

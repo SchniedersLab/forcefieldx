@@ -112,16 +112,30 @@ public class DefaultClusteringAlgorithm implements ClusteringAlgorithm {
    */
   private void checkArguments(double[][] distances, String[] clusterNames,
                               LinkageStrategy linkageStrategy) {
-    if (distances == null || distances.length == 0
-        || distances[0].length != distances.length) {
+    if (distances == null || distances.length == 0) {
       throw new IllegalArgumentException("Invalid distance matrix");
     }
-    if (distances.length != clusterNames.length) {
+    for (double[] row : distances) {
+      if (row == null || row.length != distances.length) {
+        throw new IllegalArgumentException("Invalid distance matrix");
+      }
+    }
+    if (clusterNames == null || distances.length != clusterNames.length) {
       throw new IllegalArgumentException("Invalid cluster name array");
     }
     if (linkageStrategy == null) {
       throw new IllegalArgumentException("Undefined linkage strategy");
     }
+    checkUniqueNames(clusterNames);
+  }
+
+  /**
+   * Clusters are identified by name, so the names must be unique.
+   *
+   * @param clusterNames array of names
+   * @throws IllegalArgumentException if a name is used more than once
+   */
+  static void checkUniqueNames(String[] clusterNames) {
     int uniqueCount = new HashSet<>(Arrays.asList(clusterNames)).size();
     if (uniqueCount != clusterNames.length) {
       throw new IllegalArgumentException("Duplicate names");
@@ -142,10 +156,6 @@ public class DefaultClusteringAlgorithm implements ClusteringAlgorithm {
                                            double[] weights, LinkageStrategy linkageStrategy) {
 
     checkArguments(distances, clusterNames, linkageStrategy);
-
-    if (weights.length != clusterNames.length) {
-      throw new IllegalArgumentException("Invalid weights array");
-    }
 
     /* Setup model */
     List<Cluster> clusters = createClusters(clusterNames, weights);
@@ -190,7 +200,7 @@ public class DefaultClusteringAlgorithm implements ClusteringAlgorithm {
    * @param clusterNames names for singleton clusters
    * @return list of newly created singleton clusters
    */
-  private List<Cluster> createClusters(String[] clusterNames) {
+  static List<Cluster> createClusters(String[] clusterNames) {
     List<Cluster> clusters = new ArrayList<>();
     for (String clusterName : clusterNames) {
       Cluster cluster = new Cluster(clusterName);
@@ -206,13 +216,18 @@ public class DefaultClusteringAlgorithm implements ClusteringAlgorithm {
    * @param clusterNames names for singleton clusters
    * @param weights      weights for each corresponding singleton
    * @return list of newly created weighted singleton clusters
+   * @throws IllegalArgumentException if there is not one non-negative weight for each name
    */
-  private List<Cluster> createClusters(String[] clusterNames, double[] weights) {
-    List<Cluster> clusters = new ArrayList<>();
+  static List<Cluster> createClusters(String[] clusterNames, double[] weights) {
+    if (weights == null || weights.length != clusterNames.length) {
+      throw new IllegalArgumentException("Invalid weights array");
+    }
+    List<Cluster> clusters = createClusters(clusterNames);
     for (int i = 0; i < weights.length; i++) {
-      Cluster cluster = new Cluster(clusterNames[i]);
-      cluster.setDistance(new Distance(0.0, weights[i]));
-      clusters.add(cluster);
+      if (!(weights[i] >= 0.0) || Double.isInfinite(weights[i])) {
+        throw new IllegalArgumentException("Invalid weight: " + weights[i]);
+      }
+      clusters.get(i).setDistance(new Distance(0.0, weights[i]));
     }
     return clusters;
   }

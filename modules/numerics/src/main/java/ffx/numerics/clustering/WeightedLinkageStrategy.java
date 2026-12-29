@@ -40,8 +40,11 @@ package ffx.numerics.clustering;
 import java.util.Collection;
 
 /**
- * Linkage strategy that computes a weighted average of pairwise distances using
- * the associated weights of cluster members.
+ * Linkage strategy that computes the average distance between all pairs of cluster members, with
+ * each member contributing according to its weight.
+ * <p>
+ * If the elements were not given weights, each has a weight of 1. This is known as UPGMA and is the
+ * "average" method of SciPy.
  *
  * @author Lars Behnke, 2013
  * @author Michael J. Schnieders
@@ -52,18 +55,24 @@ public class WeightedLinkageStrategy implements LinkageStrategy {
   /**
    * Computes a weighted average of provided distances using their weights.
    *
-   * @param distances collection of distances, each providing a weight
-   * @return a Distance whose value is the weight-normalized average, with total weight set
+   * @param distances collection of distances to the merged clusters, each providing a weight
+   * @return a Distance whose value is the weight-normalized average, with total weight set. If all
+   *     weights are zero, the arithmetic mean is used.
    */
   @Override
   public Distance calculateDistance(Collection<Distance> distances) {
     double sum = 0;
     double weightTotal = 0;
+    double unweightedSum = 0;
     for (Distance distance : distances) {
       weightTotal += distance.getWeight();
       sum += distance.getDistance() * distance.getWeight();
+      unweightedSum += distance.getDistance();
     }
 
+    if (weightTotal == 0.0) {
+      return new Distance(unweightedSum / distances.size(), weightTotal);
+    }
     return new Distance(sum / weightTotal, weightTotal);
   }
 }

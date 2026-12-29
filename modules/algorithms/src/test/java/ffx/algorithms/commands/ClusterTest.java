@@ -37,6 +37,8 @@
 // ******************************************************************************
 package ffx.algorithms.commands;
 
+import static org.junit.Assert.assertEquals;
+
 import ffx.algorithms.misc.AlgorithmsTest;
 import org.junit.Test;
 
@@ -60,6 +62,23 @@ public class ClusterTest extends AlgorithmsTest {
     Cluster cluster = new Cluster(binding).run();
     algorithmsScript = cluster;
     // TODO validate output.
+  }
+
+  /** Test hierarchical clustering; the expected values are from SciPy (single linkage). */
+  @Test
+  public void testHierarchicalCluster() {
+    String filepath = getResourcePath("dist.txt");
+    double[] thresholds = {0.5, 1.0, 1.1, 1.2, 1.3, 1.4};
+    int[] expected = {16, 13, 9, 6, 4, 1};
+    for (int i = 0; i < thresholds.length; i++) {
+      String[] args = {"-a", "1", "--td", Double.toString(thresholds[i]), filepath};
+      binding.setVariable("args", args);
+
+      // Construct and evaluate the Cluster script.
+      Cluster cluster = new Cluster(binding).run();
+      algorithmsScript = cluster;
+      assertEquals("Threshold " + thresholds[i], expected[i], cluster.getClusterList().size());
+    }
   }
 
   @Test

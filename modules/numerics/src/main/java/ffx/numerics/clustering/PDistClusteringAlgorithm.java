@@ -37,13 +37,15 @@
 // ******************************************************************************
 package ffx.numerics.clustering;
 
-import java.util.ArrayList;
 import java.util.List;
+
+import static ffx.numerics.clustering.DefaultClusteringAlgorithm.checkUniqueNames;
+import static ffx.numerics.clustering.DefaultClusteringAlgorithm.createClusters;
 
 /**
  * Clustering algorithm that consumes a condensed (pdist-style) upper-triangular
- * distance array to produce hierarchical agglomerative clusters. Supports flat
- * clustering by threshold; weighted inputs delegate to unweighted behavior.
+ * distance array to produce hierarchical agglomerative clusters, with optional support for
+ * per-element weights and flat clustering by threshold.
  *
  * @author Lars Behnke, 2013
  * @author Michael J. Schnieders
@@ -63,17 +65,7 @@ public class PDistClusteringAlgorithm implements ClusteringAlgorithm {
   public Cluster performClustering(double[][] distances,
                                    String[] clusterNames, LinkageStrategy linkageStrategy) {
 
-    /* Argument checks */
-    if (distances == null || distances.length == 0) {
-      throw new IllegalArgumentException("Invalid distance matrix");
-    }
-    if (distances[0].length != clusterNames.length
-        * (clusterNames.length - 1) / 2) {
-      throw new IllegalArgumentException("Invalid cluster name array");
-    }
-    if (linkageStrategy == null) {
-      throw new IllegalArgumentException("Undefined linkage strategy");
-    }
+    checkArguments(distances, clusterNames, linkageStrategy);
 
     /* Setup model */
     List<Cluster> clusters = createClusters(clusterNames);
@@ -102,17 +94,7 @@ public class PDistClusteringAlgorithm implements ClusteringAlgorithm {
   public List<Cluster> performFlatClustering(double[][] distances,
                                              String[] clusterNames, LinkageStrategy linkageStrategy, Double threshold) {
 
-    /* Argument checks */
-    if (distances == null || distances.length == 0) {
-      throw new IllegalArgumentException("Invalid distance matrix");
-    }
-    if (distances[0].length != clusterNames.length
-        * (clusterNames.length - 1) / 2) {
-      throw new IllegalArgumentException("Invalid cluster name array");
-    }
-    if (linkageStrategy == null) {
-      throw new IllegalArgumentException("Undefined linkage strategy");
-    }
+    checkArguments(distances, clusterNames, linkageStrategy);
 
     /* Setup model */
     List<Cluster> clusters = createClusters(clusterNames);
@@ -124,19 +106,54 @@ public class PDistClusteringAlgorithm implements ClusteringAlgorithm {
   }
 
   /**
-   * Weighted variant for condensed inputs; currently delegates to unweighted clustering as
-   * weights are not applied with condensed input in this implementation.
+   * Performs hierarchical clustering when each element has an associated weight.
    *
    * @param distances       a 1 x M condensed distance array (pdist order)
    * @param clusterNames    names of the N items
-   * @param weights         weights for the N items (unused)
+   * @param weights         weights for the N items
    * @param linkageStrategy linkage criterion used during agglomeration
    * @return root Cluster of the resulting hierarchy
    */
   @Override
   public Cluster performWeightedClustering(double[][] distances, String[] clusterNames,
                                            double[] weights, LinkageStrategy linkageStrategy) {
-    return performClustering(distances, clusterNames, linkageStrategy);
+
+    checkArguments(distances, clusterNames, linkageStrategy);
+
+    /* Setup model */
+    List<Cluster> clusters = createClusters(clusterNames, weights);
+    DistanceMap linkages = createLinkages(distances, clusters);
+
+    /* Process */
+    HierarchyBuilder builder = new HierarchyBuilder(clusters, linkages);
+    while (!builder.isTreeComplete()) {
+      builder.agglomerate(linkageStrategy);
+    }
+
+    return builder.getRootCluster();
+  }
+
+  /**
+   * Validates input arrays and strategy for consistency.
+   *
+   * @param distances       a 1 x M condensed distance array (pdist order)
+   * @param clusterNames    names of the N items
+   * @param linkageStrategy linkage criterion used during agglomeration
+   * @throws IllegalArgumentException if inputs are inconsistent
+   */
+  private void checkArguments(double[][] distances, String[] clusterNames,
+                              LinkageStrategy linkageStrategy) {
+    if (distances == null || distances.length == 0 || distances[0] == null) {
+      throw new IllegalArgumentException("Invalid distance matrix");
+    }
+    if (clusterNames == null || clusterNames.length == 0
+        || distances[0].length != clusterNames.length * (clusterNames.length - 1) / 2) {
+      throw new IllegalArgumentException("Invalid cluster name array");
+    }
+    if (linkageStrategy == null) {
+      throw new IllegalArgumentException("Undefined linkage strategy");
+    }
+    checkUniqueNames(clusterNames);
   }
 
   /**
@@ -162,22 +179,6 @@ public class PDistClusteringAlgorithm implements ClusteringAlgorithm {
       }
     }
     return linkages;
-  }
-
-  /**
-   * Creates initial singleton clusters, one per input name.
-   *
-   * @param clusterNames names for singleton clusters
-   * @return list of newly created singleton clusters
-   */
-  private List<Cluster> createClusters(String[] clusterNames) {
-    List<Cluster> clusters = new ArrayList<>();
-    for (String clusterName : clusterNames) {
-      Cluster cluster = new Cluster(clusterName);
-      cluster.addLeafName(clusterName);
-      clusters.add(cluster);
-    }
-    return clusters;
   }
 
   // Credit to this function goes to

@@ -52,7 +52,7 @@ public class SingleLinkageStrategy implements LinkageStrategy {
   /**
    * Computes the single-linkage distance, i.e., the minimum of provided distances.
    *
-   * @param distances collection of pairwise distances between cluster members
+   * @param distances collection of distances to the merged clusters
    * @return a Distance whose value is the minimum of the inputs
    */
   @Override
