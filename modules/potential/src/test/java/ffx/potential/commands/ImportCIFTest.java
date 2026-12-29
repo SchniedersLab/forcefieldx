@@ -37,9 +37,18 @@
 // ******************************************************************************
 package ffx.potential.commands;
 
+import ffx.crystal.Crystal;
+import ffx.crystal.SymOp;
 import ffx.potential.utils.PotentialTest;
 import org.junit.Test;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static java.lang.String.format;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -209,6 +218,159 @@ public class ImportCIFTest extends PotentialTest {
 
     assertEquals(1, ImportCIF.createdFiles.length);
     assertTrue(ImportCIF.createdFiles[0].toUpperCase().contains(".PDB"));
+  }
+
+  /**
+   * If the symmetry operators do not match a supported space group, then the asymmetric unit is expanded to P1.
+   * The first name is not supported, while the second is supported for a different choice of origin.
+   */
+  @Test
+  public void testImportCIFExpandToP1() throws IOException {
+    // The Pbca operators for coordinates that are shifted by +1/4 along the a-axis.
+    String[] symOps = {"x,y,z", "-x,-y,z+1/2", "x+1/2,-y+1/2,-z", "-x+1/2,y+1/2,-z+1/2",
+        "-x+1/2,-y,-z", "x-1/2,y,-z-1/2", "-x,y-1/2,z", "x,-y-1/2,z-1/2"};
+    Crystal crystal = new Crystal(9.1245, 10.4518, 24.8224, 90.0, 90.0, 90.0, "P b c a");
+    List<double[]> asymmetricUnit = readXYZ(importCIF("CBZ16.cif", Files.readString(resource("CBZ16.cif")), "cbz"));
+    assertEquals(30, asymmetricUnit.size());
+
+    for (String name : new String[] {"P b c a (a+1/4,b,c)", "P b c a"}) {
+      List<String> atoms = new ArrayList<>();
+      for (String line : Files.readAllLines(resource("CBZ16.cif"))) {
+        String[] tokens = line.split(" +");
+        // Atoms have a label, element, 3 coordinates, an isotropic temperature factor and its type.
+        if (tokens.length > 7 && tokens[6].matches("U(ani|iso)")) {
+          double x = Double.parseDouble(tokens[2].replaceAll("\\(.*", "")) + 0.25;
+          atoms.add(format("%s %s %.6f %s %s", tokens[0], tokens[1], x, tokens[3], tokens[4]));
+        }
+      }
+      Path file = importCIF("shifted.cif", createCIF(name, crystal, symOps, atoms), "cbz");
+      assertTrue(Files.readString(file.resolveSibling("shifted.properties")).contains("spacegroup P1\n"));
+
+      // Each symmetry mate of the original crystal is generated once.
+      List<double[]> unitCell = readXYZ(file);
+      assertEquals(8 * asymmetricUnit.size(), unitCell.size());
+      double[] mate = new double[3];
+      for (int i = 0; i < unitCell.size(); i++) {
+        double[] expected = asymmetricUnit.get(i % asymmetricUnit.size());
+        double[] xyz = unitCell.get(i);
+        int matches = 0;
+        for (SymOp symOp : crystal.spaceGroup.symOps) {
+          crystal.applySymOp(expected, mate, symOp);
+          double r2 = crystal.image(xyz[0] - 0.25 * crystal.a - mate[0], xyz[1] - mate[1], xyz[2] - mate[2]);
+          if (r2 < 1.0e-6) {
+            matches++;
+          }
+        }
+        assertEquals("Atom " + (i + 1), 1, matches);
+      }
+    }
+  }
+
+  /**
+   * A molecule on a special position is only written once.
+   */
+  @Test
+  public void testImportCIFExpandToP1SpecialPosition() throws IOException {
+    Crystal crystal = new Crystal(10.0, 10.0, 10.0, 90.0, 90.0, 90.0, "P 1");
+    // The first water is on the 2-fold axis.
+    List<String> atoms = List.of("O1 O 0.0 0.1 0.0", "H1 H 0.0757 0.1587 0.0", "H2 H -0.0757 0.1587 0.0",
+        "O2 O 0.3 0.5 0.2", "H3 H 0.3757 0.5587 0.2", "H4 H 0.2243 0.5587 0.2");
+    String cif = createCIF("unknown", crystal, new String[] {"x,y,z", "-x,y,-z"}, atoms);
+    List<double[]> unitCell = readXYZ(importCIF("water.cif", cif, "isolated-water"));
+    assertEquals(9, unitCell.size());
+  }
+
+  /**
+   * The command line overrides the space group of the CIF.
+   */
+  @Test
+  public void testImportCIFOverrideSpaceGroup() throws IOException {
+    String cif = Files.readString(resource("CBZ16.cif"));
+    for (String[] option : new String[][] {{"--sg", "19"}, {"--name", "P 21 21 21"}}) {
+      Path file = importCIF("CBZ16.cif", cif, "cbz", option);
+      assertEquals(30, readXYZ(file).size());
+      assertTrue(Files.readString(file.resolveSibling("CBZ16.properties")).contains("spacegroup P212121\n"));
+    }
+  }
+
+  /**
+   * Import a CIF file in a new directory.
+   *
+   * @param name    The file name of the CIF.
+   * @param cif     The contents of the CIF.
+   * @param input   The base name of the parameterized XYZ file.
+   * @param options Options for ImportCIF.
+   * @return The path of the XYZ file that is written.
+   */
+  private Path importCIF(String name, String cif, String input, String... options) throws IOException {
+    Path directory = registerTemporaryDirectory();
+    Files.writeString(directory.resolve(name), cif);
+    for (String file : new String[] {input + ".xyz", "CBZ.patch"}) {
+      Files.copy(resource(file), directory.resolve(file));
+    }
+    Files.writeString(directory.resolve(input + ".properties"),
+        input.equals("cbz") ? "parameters CBZ.patch\n" : "forcefield amoeba-water-2003\n");
+    List<String> args = new ArrayList<>(List.of(options));
+    args.add(directory.resolve(name).toString());
+    args.add(directory.resolve(input + ".xyz").toString());
+    binding.setVariable("args", args.toArray(new String[0]));
+    binding.setVariable("baseDir", directory.toFile());
+    ImportCIF importCIF = new ImportCIF(binding).run();
+    potentialScript = importCIF;
+    assertEquals(1, importCIF.createdFiles.length);
+    return Path.of(importCIF.createdFiles[0]);
+  }
+
+  /**
+   * Create a CIF.
+   *
+   * @param name    The space group name.
+   * @param crystal The unit cell.
+   * @param symOps  The symmetry operators.
+   * @param atoms   The label, element and fractional coordinates for each atom.
+   * @return The contents of the CIF.
+   */
+  private static String createCIF(String name, Crystal crystal, String[] symOps, List<String> atoms) {
+    StringBuilder sb = new StringBuilder("data_test\n");
+    sb.append(format("_space_group_name_H-M_alt '%s'\n", name));
+    sb.append(format("_cell_length_a %f\n_cell_length_b %f\n_cell_length_c %f\n", crystal.a, crystal.b, crystal.c));
+    sb.append(format("_cell_angle_alpha %f\n_cell_angle_beta %f\n_cell_angle_gamma %f\n",
+        crystal.alpha, crystal.beta, crystal.gamma));
+    sb.append("loop_\n_space_group_symop_operation_xyz\n");
+    for (String symOp : symOps) {
+      sb.append(format("'%s'\n", symOp));
+    }
+    sb.append("loop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n"
+        + "_atom_site_fract_z\n");
+    for (String atom : atoms) {
+      sb.append(atom).append("\n");
+    }
+    return sb.toString();
+  }
+
+  /**
+   * Read the coordinates of an XYZ file.
+   *
+   * @param file The XYZ file.
+   * @return The Cartesian coordinates of each atom.
+   */
+  private static List<double[]> readXYZ(Path file) throws IOException {
+    List<String> lines = Files.readAllLines(file);
+    int n = Integer.parseInt(lines.getFirst().trim().split(" +")[0]);
+    List<double[]> atoms = new ArrayList<>();
+    for (String line : lines.subList(lines.size() - n, lines.size())) {
+      String[] tokens = line.trim().split(" +");
+      atoms.add(new double[] {Double.parseDouble(tokens[2]), Double.parseDouble(tokens[3]),
+          Double.parseDouble(tokens[4])});
+    }
+    return atoms;
+  }
+
+  /**
+   * Get the path of a test resource.
+   */
+  private Path resource(String name) {
+    return Path.of(getResourcePath(name));
   }
 
   /**

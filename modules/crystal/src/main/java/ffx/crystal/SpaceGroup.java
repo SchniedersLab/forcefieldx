@@ -181,6 +181,17 @@ public class SpaceGroup {
   }
 
   /**
+   * Check if all operators of a list belong to this space group, regardless of their order and of lattice
+   * translations.
+   *
+   * @param operators The fractional symmetry operators to check.
+   * @return True if this space group contains each operator.
+   */
+  public boolean containsSymOps(List<SymOp> operators) {
+    return operators.stream().allMatch(op -> symOps.stream().anyMatch(op::isLatticeEquivalent));
+  }
+
+  /**
    * Check if the space group maintains chirality.
    *
    * @return Return true if chirality is respected.

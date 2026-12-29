@@ -37,13 +37,19 @@
 // ******************************************************************************
 package ffx.crystal;
 
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 import static ffx.numerics.math.DoubleMath.dot;
+import static ffx.numerics.math.MatrixMath.mat3Determinant;
 import static ffx.numerics.math.MatrixMath.mat3Inverse;
 import static ffx.numerics.math.MatrixMath.mat4Mat4;
 import static ffx.numerics.math.ScalarMath.mod;
 import static java.lang.Double.parseDouble;
 import static java.lang.String.format;
 import static org.apache.commons.math3.util.FastMath.PI;
+import static org.apache.commons.math3.util.FastMath.abs;
 import static org.apache.commons.math3.util.FastMath.cos;
 import static org.apache.commons.math3.util.FastMath.random;
 import static org.apache.commons.math3.util.FastMath.rint;
@@ -996,6 +1002,75 @@ public class SymOp {
         {parseDouble(tokens[3]), parseDouble(tokens[4]), parseDouble(tokens[5])},
         {parseDouble(tokens[6]), parseDouble(tokens[7]), parseDouble(tokens[8])}},
         new double[]{parseDouble(tokens[9]), parseDouble(tokens[10]), parseDouble(tokens[11])});
+  }
+
+  /**
+   * One term of a coordinate triplet: an optional sign, followed by x, y, z or a number (e.g., 1/2 or 0.5).
+   */
+  private static final Pattern TRIPLET_TERM = Pattern.compile("([+-]?)(?:([xyz])|(\\d+\\.?\\d*|\\.\\d+)(?:/(\\d+))?)");
+
+  /**
+   * Create a fractional SymOp from a coordinate triplet, which is the format used by CIF files.
+   *
+   * @param s A triplet such as "-x, y+1/2, 1/2-z" or "x-y,x,z+0.3333".
+   * @return The SymOp, or null if the String is not a valid symmetry operator.
+   */
+  public static SymOp parseXYZ(String s) {
+    String[] tokens = s.replaceAll("[\\s'\"]", "").toLowerCase(Locale.ROOT).split(",", -1);
+    if (tokens.length != 3) {
+      return null;
+    }
+    double[][] rot = new double[3][3];
+    double[] tr = new double[3];
+    for (int i = 0; i < 3; i++) {
+      Matcher matcher = TRIPLET_TERM.matcher(tokens[i]);
+      int end = 0;
+      // Each term must directly follow the previous one, and only the first does not need a sign.
+      while (matcher.find() && matcher.start() == end && (end == 0 || !matcher.group(1).isEmpty())) {
+        end = matcher.end();
+        double sign = matcher.group(1).equals("-") ? -1.0 : 1.0;
+        if (matcher.group(2) != null) {
+          rot[i][matcher.group(2).charAt(0) - 'x'] += sign;
+        } else {
+          double denominator = matcher.group(4) == null ? 1.0 : parseDouble(matcher.group(4));
+          tr[i] += sign * parseDouble(matcher.group(3)) / denominator;
+        }
+      }
+      if (end == 0 || end != tokens[i].length()) {
+        return null;
+      }
+      // Crystallographic translations are multiples of 1/24, but may have been rounded (e.g., 0.333).
+      double n = rint(24.0 * tr[i]);
+      if (abs(24.0 * tr[i] - n) < 0.05) {
+        tr[i] = n / 24.0;
+      }
+    }
+    // The rotation must conserve volume.
+    if (abs(abs(mat3Determinant(rot)) - 1.0) > 1.0e-6) {
+      return null;
+    }
+    return new SymOp(rot, tr);
+  }
+
+  /**
+   * Check if two fractional symmetry operators are the same, except for a lattice translation.
+   *
+   * @param symOp The SymOp to compare to.
+   * @return True if the operators generate the same crystal.
+   */
+  public boolean isLatticeEquivalent(SymOp symOp) {
+    for (int i = 0; i < 3; i++) {
+      for (int j = 0; j < 3; j++) {
+        if (abs(rot[i][j] - symOp.rot[i][j]) > 1.0e-6) {
+          return false;
+        }
+      }
+      double dt = tr[i] - symOp.tr[i];
+      if (abs(dt - rint(dt)) > 1.0e-3) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

@@ -41,6 +41,7 @@ import ffx.crystal.Crystal;
 import ffx.crystal.LatticeSystem;
 import ffx.crystal.SpaceGroup;
 import ffx.crystal.SpaceGroupDefinitions;
+import ffx.crystal.SymOp;
 import ffx.potential.MolecularAssembly;
 import ffx.potential.Utilities;
 import ffx.potential.bonded.Angle;
@@ -66,6 +67,7 @@ import org.openscience.cdk.isomorphism.VentoFoggia;
 import org.rcsb.cif.CifIO;
 import org.rcsb.cif.model.Column;
 import org.rcsb.cif.model.FloatColumn;
+import org.rcsb.cif.model.StrColumn;
 import org.rcsb.cif.schema.StandardSchemata;
 import org.rcsb.cif.schema.core.AtomSite;
 import org.rcsb.cif.schema.core.Cell;
@@ -134,13 +136,18 @@ public class CIFFilter extends SystemFilter {
    */
   private int snapShot;
   /**
-   * The space group name.
+   * The space group name to override the CIF.
    */
   private String sgName = null;
   /**
-   * The space group number.
+   * The space group number to override the CIF.
    */
   private int sgNum = -1;
+  /**
+   * The fractional symmetry operators to expand the current CIF block to P1, or null if its space group is
+   * supported.
+   */
+  private List<SymOp> p1SymOps = null;
   /**
    * The crystallographic information for this system.
    */
@@ -382,47 +389,8 @@ public class CIFFilter extends SystemFilter {
       logger.info(format(" Chemical component: %s", nameCommon.getColumnName()));
     }
 
-    // Determine the space group from CIF.
-    Symmetry symmetry = block.getSymmetry();
-    if (sgNum == -1 && sgName == null || sgName.isEmpty()) {
-      if (symmetry.getIntTablesNumber().getRowCount() > 0) {
-        sgNum = symmetry.getIntTablesNumber().get(0);
-        logger.info(format(" CIF International Tables Number: %d", sgNum));
-      }
-      if (symmetry.getSpaceGroupNameH_M().getRowCount() > 0) {
-        sgName = symmetry.getSpaceGroupNameH_M().get(0);
-        logger.info(format(" CIF Hermann–Mauguin Space Group: %s", sgName));
-      } else if (block.getSpaceGroup().getNameH_mFull().getRowCount() > 0) {
-        sgName = block.getSpaceGroup().getNameH_mFull().get(0);
-        logger.info(format(" CIF Hermann–Mauguin Space Group: %s", sgName));
-      } else if (block.getSpaceGroup().getNameH_mAlt().getRowCount() > 0) {
-        sgName = block.getSpaceGroup().getNameH_mAlt().get(0);
-        logger.info(format(" CIF Hermann–Mauguin Space Group: %s", sgName));
-      }
-    } else {
-      // Parse user defined space group.
-      if (sgNum != -1) {
-        logger.info(format(" Command line International Tables Number: %d", sgNum));
-      } else {
-        logger.info(format(" Command line space group name: %s", sgName));
-      }
-    }
-
-    // Set space group.
-    SpaceGroup sg = null;
-    if (sgName != null) {
-      sg = SpaceGroupDefinitions.spaceGroupFactory(sgName);
-    }
-    if (sg == null) {
-      logger.finer(" Space group name not found. Attempting to use space group number.");
-      sg = SpaceGroupDefinitions.spaceGroupFactory(sgNum);
-    }
-
-    // Fall back to P1.
-    if (sg == null) {
-      logger.warning(" The space group could not be determined from the CIF file (using P1).");
-      sg = SpaceGroupDefinitions.spaceGroupFactory(1);
-    }
+    // Determine the space group from the command line or CIF.
+    SpaceGroup sg = selectSpaceGroup(block);
 
     // Generate FFX Crystal for CIF file.
     Cell cell = block.getCell();
@@ -549,6 +517,259 @@ public class CIFFilter extends SystemFilter {
       }
     }
     return atoms;
+  }
+
+  /**
+   * Select the space group for a CIF block.
+   * <p>
+   * The symmetry operators listed by the CIF define its space group, while names and numbers can be ambiguous
+   * (e.g., there are different settings and choices of origin). A supported space group is only used if it
+   * matches the operators. Otherwise, P1 is returned and p1SymOps is set to expand the asymmetric unit.
+   *
+   * @param block The CIF block.
+   * @return The space group.
+   */
+  private SpaceGroup selectSpaceGroup(CifCoreBlock block) {
+    p1SymOps = null;
+
+    // The command line overrides the CIF.
+    if (sgName != null && !sgName.isEmpty() || sgNum != -1) {
+      SpaceGroup spaceGroup = null;
+      if (sgName != null && !sgName.isEmpty()) {
+        logger.info(format(" Command line space group name: %s", sgName));
+        spaceGroup = SpaceGroupDefinitions.spaceGroupFactory(sgName);
+      }
+      if (spaceGroup == null && sgNum != -1) {
+        logger.info(format(" Command line International Tables Number: %d", sgNum));
+        spaceGroup = SpaceGroupDefinitions.spaceGroupFactory(sgNum);
+      }
+      if (spaceGroup != null) {
+        return spaceGroup;
+      }
+      logger.warning(" The command line space group is not supported (using the CIF space group).");
+    }
+
+    // Collect the space group number and name from the CIF.
+    Symmetry symmetry = block.getSymmetry();
+    int number = -1;
+    String name = "";
+    if (symmetry.getIntTablesNumber().getRowCount() > 0) {
+      number = symmetry.getIntTablesNumber().get(0);
+      logger.info(format(" CIF International Tables Number: %d", number));
+    }
+    if (symmetry.getSpaceGroupNameH_M().getRowCount() > 0) {
+      name = symmetry.getSpaceGroupNameH_M().get(0);
+    } else if (block.getSpaceGroup().getNameH_mFull().getRowCount() > 0) {
+      name = block.getSpaceGroup().getNameH_mFull().get(0);
+    } else if (block.getSpaceGroup().getNameH_mAlt().getRowCount() > 0) {
+      name = block.getSpaceGroup().getNameH_mAlt().get(0);
+    }
+    if (!name.isEmpty()) {
+      logger.info(format(" CIF Hermann–Mauguin Space Group: %s", name));
+    }
+    SpaceGroup namedGroup = SpaceGroupDefinitions.spaceGroupFactory(name);
+    SpaceGroup numberedGroup = SpaceGroupDefinitions.spaceGroupFactory(number);
+
+    // If only the identity is available, then rely on the name or number.
+    List<SymOp> symOps = readSymOps(block);
+    if (symOps.size() < 2) {
+      if (namedGroup != null) {
+        return namedGroup;
+      }
+      if (numberedGroup != null) {
+        logger.warning(format(" Space group %s is not supported and the CIF does not list its symmetry operators"
+            + " (using the standard setting %s).", name, numberedGroup.pdbName));
+        return numberedGroup;
+      }
+      logger.warning(" The space group could not be determined from the CIF file (using P1).");
+      return SpaceGroupDefinitions.spaceGroupFactory(1);
+    }
+
+    // Use a supported space group with the same symmetry operators.
+    for (SpaceGroup spaceGroup : new SpaceGroup[] {namedGroup, numberedGroup}) {
+      if (spaceGroup != null && spaceGroup.getNumberOfSymOps() == symOps.size()
+          && spaceGroup.containsSymOps(symOps)) {
+        return spaceGroup;
+      }
+    }
+    if (namedGroup != null && namedGroup.containsSymOps(symOps)) {
+      logger.warning(format(" The CIF only lists %d of the %d symmetry operators of space group %s.",
+          symOps.size(), namedGroup.getNumberOfSymOps(), namedGroup.pdbName));
+      return namedGroup;
+    }
+
+    // Fall back to P1.
+    logger.info(format(" Space group %s (number %d) with the symmetry operators of the CIF is not supported.\n"
+        + " Expanding the asymmetric unit to P1 using %d symmetry operators.", name, number, symOps.size()));
+    p1SymOps = symOps;
+    return SpaceGroupDefinitions.spaceGroupFactory(1);
+  }
+
+  /**
+   * Read the unique symmetry operators of a CIF block.
+   *
+   * @param block The CIF block.
+   * @return The fractional symmetry operators, or an empty list if they are not available.
+   */
+  private static List<SymOp> readSymOps(CifCoreBlock block) {
+    List<SymOp> symOps = new ArrayList<>();
+    StrColumn column = block.getSymmetryEquiv().getPosAsXyz();
+    for (int i = 0; i < column.getRowCount(); i++) {
+      SymOp symOp = SymOp.parseXYZ(column.get(i));
+      if (symOp == null) {
+        logger.warning(format(" The symmetry operators of the CIF are ignored; could not parse: %s", column.get(i)));
+        return new ArrayList<>();
+      }
+      if (symOps.stream().noneMatch(symOp::isLatticeEquivalent)) {
+        symOps.add(symOp);
+      }
+    }
+    return symOps;
+  }
+
+  /**
+   * Collect the coordinates for each copy of a molecule that will be written out. This is only the molecule
+   * itself, unless the asymmetric unit is being expanded to P1. In that case, the center of each copy is moved
+   * into the unit cell, and copies are skipped if they coincide with a previous one (i.e., molecules on a
+   * special position).
+   *
+   * @param atoms The atoms of the molecule.
+   * @return The Cartesian coordinates of each copy.
+   */
+  private List<double[][]> collectCopies(List<Atom> atoms) {
+    List<double[][]> copies = new ArrayList<>();
+    int nAtoms = atoms.size();
+    if (p1SymOps == null) {
+      double[][] xyz = new double[nAtoms][];
+      for (int i = 0; i < nAtoms; i++) {
+        xyz[i] = atoms.get(i).getXYZ(null);
+      }
+      copies.add(xyz);
+      return copies;
+    }
+    for (SymOp symOp : p1SymOps) {
+      double[][] xyz = new double[nAtoms][3];
+      double[] center = new double[3];
+      for (int i = 0; i < nAtoms; i++) {
+        crystal.toFractionalCoordinates(atoms.get(i).getXYZ(null), xyz[i]);
+        SymOp.applyFracSymOp(xyz[i], xyz[i], symOp);
+        for (int j = 0; j < 3; j++) {
+          center[j] += xyz[i][j] / nAtoms;
+        }
+      }
+      for (int i = 0; i < nAtoms; i++) {
+        for (int j = 0; j < 3; j++) {
+          xyz[i][j] -= Math.floor(center[j]);
+        }
+        crystal.toCartesianCoordinates(xyz[i], xyz[i]);
+      }
+      if (copies.stream().noneMatch(copy -> coincide(atoms, xyz, copy))) {
+        copies.add(xyz);
+      }
+    }
+    return copies;
+  }
+
+  /**
+   * Check if the heavy atoms for two copies of a molecule coincide, including periodic boundary conditions.
+   *
+   * @param atoms The atoms of the molecule.
+   * @param xyz1  The Cartesian coordinates of the first copy.
+   * @param xyz2  The Cartesian coordinates of the second copy.
+   * @return True if each heavy atom of the first copy is on top of a heavy atom of the second copy.
+   */
+  private boolean coincide(List<Atom> atoms, double[][] xyz1, double[][] xyz2) {
+    double tolerance = 0.1;
+    for (int i = 0; i < xyz1.length; i++) {
+      boolean found = atoms.get(i).isHydrogen();
+      for (int j = 0; j < xyz2.length && !found; j++) {
+        found = atoms.get(i).getAtomicNumber() == atoms.get(j).getAtomicNumber()
+            && crystal.image(xyz1[i][0] - xyz2[j][0], xyz1[i][1] - xyz2[j][1], xyz1[i][2] - xyz2[j][2])
+            < tolerance * tolerance;
+      }
+      if (!found) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Add a copy of an input entity to the output assembly.
+   *
+   * @param outputAssembly The assembly to add to.
+   * @param mol            The input entity.
+   * @param coordinates    The Cartesian coordinates for each atom of the entity.
+   * @param atomIndex      The index of the first atom to be added.
+   * @return The index for the next atom.
+   */
+  private static int addCopy(MolecularAssembly outputAssembly, MSNode mol, double[][] coordinates, int atomIndex) {
+    MSGroup molecule;
+    if (mol instanceof Polymer) {
+      molecule = new Polymer(((Polymer) mol).getChainID(), mol.getName(), true);
+    } else {
+      molecule = new Molecule(mol.getName());
+    }
+    List<Atom> atomList = new ArrayList<>();
+    List<Atom> currentAtoms = mol.getAtomList();
+    int shiftIndex = currentAtoms.getFirst().getXyzIndex() - 1;
+    for (int i = 0; i < currentAtoms.size(); i++) {
+      Atom atom = currentAtoms.get(i);
+      if(logger.isLoggable(Level.FINER)) {
+        logger.finer(format(" Atom Residue: %s %2d", atom.getResidueName(), atom.getResidueNumber()));
+      }
+      Atom molAtom;
+      if (molecule instanceof Polymer) {
+        molAtom = new Atom(atomIndex++, atom.getName(), atom.getAltLoc(), coordinates[i],
+            atom.getResidueName(), atom.getResidueNumber(), atom.getChainID(), atom.getOccupancy(),
+            atom.getTempFactor(), atom.getSegID());
+        molAtom.setAtomType(atom.getAtomType());
+      } else {
+        molAtom = new Atom(atomIndex++, atom.getName(), atom.getAtomType(), coordinates[i]);
+        if(atom.getResidueName() != null){
+          molAtom.setResName(atom.getResidueName());
+        }
+      }
+      atomList.add(molAtom);
+    }
+    List<Bond> bondList = mol.getBondList();
+    for (Bond bond : bondList) {
+      Atom a1 = bond.getAtom(0);
+      Atom a2 = bond.getAtom(1);
+      if(logger.isLoggable(Level.FINE)) {
+        logger.fine(format(" Bonded atom 1: %d, Bonded atom 2: %d", a1.getXyzIndex(),
+            a2.getXyzIndex()));
+      }
+      Atom newA1 = atomList.get(a1.getIndex() - shiftIndex - 1);
+      Atom newA2 = atomList.get(a2.getIndex() - shiftIndex - 1);
+      Bond bond2 = new Bond(newA1, newA2);
+      bond2.setBondType(bond.getBondType());
+    }
+    Residue res = null;
+    for (Atom atom : atomList) {
+      if(molecule instanceof Polymer){
+        if(res == null){
+          res = new Residue(atom.getResidueName(), atom.getResidueNumber(), ((Polymer) mol).getResidue(atom.getResidueNumber()).getResidueType());
+        } else if(res.getResidueNumber() != atom.getResidueNumber()){
+          if(logger.isLoggable(Level.FINER)) {
+            logger.finer(" Added Residue " + res.getResidueNumber() + " " + res.getName());
+          }
+          molecule.addMSNode(res);
+          res = new Residue(atom.getResidueName(), atom.getResidueNumber(), ((Polymer) mol).getResidue(atom.getResidueNumber()).getResidueType());
+        }
+        res.addMSNode(atom);
+      }else {
+        molecule.addMSNode(atom);
+      }
+    }
+    if(molecule instanceof Polymer && res != null){
+      if(logger.isLoggable(Level.FINER)) {
+        logger.finer(" Added Final Residue " + res.getResidueNumber() + " " + res.getName());
+      }
+      molecule.addMSNode(res);
+    }
+    outputAssembly.addMSNode(molecule);
+    return atomIndex;
   }
 
   /**
@@ -948,68 +1169,9 @@ public class CIFFilter extends SystemFilter {
               continue;
             }
             cifCDKAtoms.add(cifCDKAtomsArr[j]);
-            MSGroup molecule;
-            if (mol instanceof Polymer) {
-              molecule = new Polymer(((Polymer) mol).getChainID(), mol.getName(), true);
-            } else {
-              molecule = new Molecule(mol.getName());
+            for (double[][] coordinates : collectCopies(currentAtoms)) {
+              atomIndex = addCopy(outputAssembly, mol, coordinates, atomIndex);
             }
-            List<Atom> atomList = new ArrayList<>();
-            for (Atom atom : currentAtoms) {
-              if(logger.isLoggable(Level.FINER)) {
-                logger.finer(format(" Atom Residue: %s %2d", atom.getResidueName(), atom.getResidueNumber()));
-              }
-              Atom molAtom;
-              if (molecule instanceof Polymer) {
-                molAtom = new Atom(atomIndex++, atom.getName(), atom.getAltLoc(), atom.getXYZ(null),
-                    atom.getResidueName(), atom.getResidueNumber(), atom.getChainID(), atom.getOccupancy(),
-                    atom.getTempFactor(), atom.getSegID());
-                molAtom.setAtomType(atom.getAtomType());
-              } else {
-                molAtom = new Atom(atomIndex++, atom.getName(), atom.getAtomType(), atom.getXYZ(null));
-                if(atom.getResidueName() != null){
-                  molAtom.setResName(atom.getResidueName());
-                }
-              }
-              atomList.add(molAtom);
-            }
-            List<Bond> bondList = mol.getBondList();
-            for (Bond bond : bondList) {
-              Atom a1 = bond.getAtom(0);
-              Atom a2 = bond.getAtom(1);
-              if(logger.isLoggable(Level.FINE)) {
-                logger.fine(format(" Bonded atom 1: %d, Bonded atom 2: %d", a1.getXyzIndex(),
-                    a2.getXyzIndex()));
-              }
-              Atom newA1 = atomList.get(a1.getIndex() - shiftIndex - 1);
-              Atom newA2 = atomList.get(a2.getIndex() - shiftIndex - 1);
-              Bond bond2 = new Bond(newA1, newA2);
-              bond2.setBondType(bond.getBondType());
-            }
-            Residue res = null;
-            for (Atom atom : atomList) {
-              if(molecule instanceof Polymer){
-                if(res == null){
-                  res = new Residue(atom.getResidueName(), atom.getResidueNumber(), ((Polymer) mol).getResidue(atom.getResidueNumber()).getResidueType());
-                } else if(res.getResidueNumber() != atom.getResidueNumber()){
-                  if(logger.isLoggable(Level.FINER)) {
-                    logger.finer(" Added Residue " + res.getResidueNumber() + " " + res.getName());
-                  }
-                  molecule.addMSNode(res);
-                  res = new Residue(atom.getResidueName(), atom.getResidueNumber(), ((Polymer) mol).getResidue(atom.getResidueNumber()).getResidueType());
-                }
-                res.addMSNode(atom);
-              }else {
-                molecule.addMSNode(atom);
-              }
-            }
-            if(molecule instanceof Polymer && res != null){
-              if(logger.isLoggable(Level.FINER)) {
-                logger.finer(" Added Final Residue " + res.getResidueNumber() + " " + res.getName());
-              }
-              molecule.addMSNode(res);
-            }
-            outputAssembly.addMSNode(molecule);
           } else {
             if (logger.isLoggable(Level.INFO)) {
               logger.info(
@@ -1037,8 +1199,6 @@ public class CIFFilter extends SystemFilter {
       }
       // Finsished with this block. Clean up/reset variables for next block.
       outputAssembly.destroy();
-      sgNum = -1;
-      sgName = null;
     }
     return true;
   }
