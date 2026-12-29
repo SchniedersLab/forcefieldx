@@ -269,6 +269,17 @@ public class SolvatorTest extends PotentialTest {
                 new String[] {"-b", "2.5", "-p", "8.0", "-s", "42"},
                 new String[] {},
                 new String[] {}
+            },
+            {
+                "Flat Benzene Pure Water Solvation",
+                SolvatorTestMode.SOLVATE,
+                "benzeneFlat.xyz",
+                "benzeneFlat.pureWater.pdb",
+                "watertiny.xyz",
+                null,
+                new String[] {"-b", "2.5", "-p", "5.0", "-s", "42"},
+                new String[] {},
+                new String[] {}
             }
         });
   }

@@ -37,6 +37,7 @@
 // ******************************************************************************
 package ffx.potential.utils;
 
+import ffx.numerics.quickhull.InternalErrorException;
 import ffx.numerics.quickhull.QuickHull3D;
 import ffx.potential.bonded.Atom;
 import ffx.utilities.Constants;
@@ -142,7 +143,8 @@ public class ConvexHullOps {
 
   /**
    * Maximum pairwise distance between atoms in an array. Uses either the convex hull method (more
-   * than 10 atoms), or a brute-force loop (10 atoms or fewer).
+   * than 10 atoms), or a brute-force loop (10 atoms or fewer). The brute-force loop is also used if
+   * the atoms do not have a convex hull, for example, because they are all in one plane.
    *
    * @param atoms Atoms to check max pairwise distance for.
    * @return Max pairwise distance in Angstroms, or 0 (0 or 1 atoms given).
@@ -151,23 +153,36 @@ public class ConvexHullOps {
     int nAts = atoms.length;
     if (nAts < 2) {
       return 0;
-    } else if (nAts > 10) {
-      return maxDist(constructHull(atoms));
-    } else {
-      double maxDist = 0;
-      for (int i = 0; i < nAts - 1; i++) {
-        Atom atI = atoms[i];
-        double[] xyzI = new double[3];
-        xyzI = atI.getXYZ(xyzI);
-        for (int j = i + 1; j < nAts; j++) {
-          Atom atJ = atoms[j];
-          double[] xyzJ = new double[3];
-          xyzJ = atJ.getXYZ(xyzJ);
-          double dist = dist2(xyzI, xyzJ);
-          maxDist = max(dist, maxDist);
-        }
-      }
-      return sqrt(maxDist);
     }
+    if (nAts > 10) {
+      try {
+        return maxDist(constructHull(atoms));
+      } catch (IllegalArgumentException | InternalErrorException e) {
+        logger.info(format(" The convex hull of %d atoms could not be constructed (%s).\n"
+            + " The maximum distance will be found using all pairs of atoms.", nAts, e.getMessage()));
+      }
+    }
+    return maxDistAllPairs(atoms);
+  }
+
+  /**
+   * Maximum pairwise distance between atoms in an array using a loop over all pairs.
+   *
+   * @param atoms Atoms to check max pairwise distance for.
+   * @return Max pairwise distance in Angstroms, or 0 (0 or 1 atoms given).
+   */
+  private static double maxDistAllPairs(Atom[] atoms) {
+    int nAts = atoms.length;
+    double maxDist = 0;
+    double[] xyzI = new double[3];
+    double[] xyzJ = new double[3];
+    for (int i = 0; i < nAts - 1; i++) {
+      atoms[i].getXYZ(xyzI);
+      for (int j = i + 1; j < nAts; j++) {
+        atoms[j].getXYZ(xyzJ);
+        maxDist = max(dist2(xyzI, xyzJ), maxDist);
+      }
+    }
+    return sqrt(maxDist);
   }
 }
