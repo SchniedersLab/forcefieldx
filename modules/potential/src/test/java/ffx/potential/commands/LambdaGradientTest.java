@@ -43,11 +43,13 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import ffx.numerics.Potential;
 import ffx.potential.DualTopologyEnergy;
 import ffx.potential.MolecularAssembly;
 import ffx.potential.cli.AlchemicalOptions;
 import ffx.potential.cli.TopologyOptions;
 import ffx.potential.bonded.Atom;
+import ffx.potential.bonded.LambdaInterface;
 import ffx.potential.bonded.Molecule;
 import ffx.potential.commands.test.LambdaGradient;
 import ffx.potential.parameters.ForceField;
@@ -74,6 +76,35 @@ import java.util.logging.Logger;
  * @author Mallory R. Tollefson
  */
 public class LambdaGradientTest extends PotentialTest {
+
+  /** The lambda derivative is continuous up to the end states, where it matches one-sided finite differences. */
+  @Test
+  public void testLambdaDerivativeAtEndStates() {
+    String[] args = {"--ac", "1-26", "--ga", "1", getResourcePath("phenacetin.xyz")};
+    binding.setVariable("args", args);
+    LambdaGradient lambdaGradient = new LambdaGradient(binding).run();
+    potentialScript = lambdaGradient;
+
+    Potential potential = lambdaGradient.getPotentials().getFirst();
+    LambdaInterface lambdaInterface = (LambdaInterface) potential;
+    double[] x = potential.getCoordinates(new double[potential.getNumberOfVariables()]);
+    double[] g = new double[x.length];
+    for (double lambda : new double[] {0.0, 1.0}) {
+      lambdaInterface.setLambda(lambda);
+      potential.energyAndGradient(x, g);
+      double dEdL = lambdaInterface.getdEdL();
+
+      // Third order one-sided finite difference.
+      double step = lambda == 0.0 ? 1.0E-4 : -1.0E-4;
+      double[] coefficients = {-11.0 / 6.0, 3.0, -1.5, 1.0 / 3.0};
+      double expected = 0.0;
+      for (int i = 0; i < coefficients.length; i++) {
+        lambdaInterface.setLambda(lambda + i * step);
+        expected += coefficients[i] * potential.energyAndGradient(x, g) / step;
+      }
+      assertEquals("dE/dL at lambda " + lambda, expected, dEdL, 1.0E-6);
+    }
+  }
 
   /** Tests the End States of the LambdaGradient class. */
   @Test

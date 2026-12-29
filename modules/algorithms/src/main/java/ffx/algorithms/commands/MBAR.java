@@ -475,16 +475,7 @@ public class MBAR extends AlgorithmsCommand {
       StringBuilder sb2 = new StringBuilder().append("Snapshot ").append(i).append(" Energy Evaluations: ");
       StringBuilder sb3 = new StringBuilder().append("Snapshot ").append(i).append(" Lambda Derivatives: ");
       for (int k = 0; k < lambdaValues.length; k++) {
-        double lambda = lambdaValues[k];
-        // Lambda derivatives of softcore terms may not be defined at 0 or 1.
-        if (lambdaDerivative) {
-          if (lambda < 1E-6) {
-            lambda += .00275;
-          } else if (1.0 - lambda < 1E-6) {
-            lambda -= .00275;
-          }
-        }
-        linter1.setLambda(lambda);
+        linter1.setLambda(lambdaValues[k]);
         energy[k][i] = potential.energyAndGradient(x, new double[x.length * 3]);
         if (lambdaDerivative) {
           lambdaDerivatives[k][i] = linter1.getdEdL();

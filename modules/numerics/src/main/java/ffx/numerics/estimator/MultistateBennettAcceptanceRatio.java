@@ -45,9 +45,12 @@ import ffx.numerics.optimization.LBFGS;
 import ffx.numerics.optimization.LineSearch;
 import ffx.numerics.optimization.OptimizationListener;
 import ffx.utilities.Constants;
+import org.apache.commons.math3.linear.ArrayRealVector;
+import org.apache.commons.math3.linear.EigenDecomposition;
+import org.apache.commons.math3.linear.LUDecomposition;
 import org.apache.commons.math3.linear.MatrixUtils;
 import org.apache.commons.math3.linear.RealMatrix;
-import org.apache.commons.math3.linear.SingularValueDecomposition;
+import org.apache.commons.math3.linear.SingularMatrixException;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -61,6 +64,7 @@ import java.util.logging.Logger;
 import static ffx.numerics.estimator.EstimateBootstrapper.getBootstrapIndices;
 import static ffx.numerics.estimator.Zwanzig.Directionality.BACKWARDS;
 import static ffx.numerics.estimator.Zwanzig.Directionality.FORWARDS;
+import static java.lang.String.format;
 import static java.lang.System.arraycopy;
 import static java.util.Arrays.copyOf;
 import static java.util.Arrays.stream;
@@ -112,6 +116,15 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    */
   private double[] mbarFEEstimates;
   /**
+   * MBAR free-energy estimates in units of kT, which define the weight of each sample.
+   */
+  private double[] reducedFreeEnergies;
+  /**
+   * The number of samples from each state. The values sum to the number of samples, so if every sample is
+   * attributed to all states (i.e., a trajectory with continuous lambda), then they are fractions.
+   */
+  private double[] samplesPerState;
+  /**
    * MBAR observable ensemble estimates.
    */
   private double[] mbarObservableEnsembleAverages;
@@ -157,6 +170,15 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * Has shape (nLambdaStates, numSnaps * nLambdaStates)
    */
   private double[][] reducedPotentials;
+  /**
+   * The minimum reduced potential, which has been subtracted from the reduced potentials.
+   */
+  private double minPotential;
+  /**
+   * The reduced potentials and number of samples for states with samples, which are used by L-BFGS.
+   */
+  private double[][] sampledPotentials;
+  private double[] sampledSamplesPerState;
 
   private double[][] oAllFlat;
   private double[][] biasFlat;
@@ -333,15 +355,24 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     // Find repeated snapshots if from continuous lambda
     int numEvaluations = eAllFlat[0].length;
 
+    // The number of samples per state must sum to the number of evaluations.
+    int totalSamples = stream(nSamples).sum();
+    samplesPerState = stream(nSamples).mapToDouble(n -> (double) n * numEvaluations / totalSamples).toArray();
+
     // Sample random snapshots from each window.
     int[][] indices = new int[nLambdaStates][numEvaluations];
     if (randomSamples) {
       // Build random indices vector maintaining snapshot nums!
       int[] randomIndices = new int[numEvaluations];
-      int sum = 0;
-      for (int snap : nSamples) {
-        System.arraycopy(getBootstrapIndices(snap, random), 0, randomIndices, sum, snap);
-        sum += snap;
+      int[] blocks = totalSamples == numEvaluations ? nSamples : new int[] {numEvaluations};
+      int start = 0;
+      for (int snap : blocks) {
+        int[] blockIndices = getBootstrapIndices(snap, random);
+        for (int i = 0; i < snap; i++) {
+          // Replace each sample with one from the same window.
+          randomIndices[start + i] = start + blockIndices[i];
+        }
+        start += snap;
       }
       for (int i = 0; i < nLambdaStates; i++) {
         // Use the same random indices across lambda values
@@ -357,7 +388,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
 
     // Precompute reducedPotentials since it doesn't change
     reducedPotentials = new double[nLambdaStates][numEvaluations];
-    double minPotential = Double.POSITIVE_INFINITY;
+    minPotential = Double.POSITIVE_INFINITY;
     for (int state = 0; state < eAllFlat.length; state++) { // For each lambda value
       for (int n = 0; n < eAllFlat[0].length; n++) {
         reducedPotentials[state][n] = eAllFlat[state][indices[state][n]] * invRTValues[state];
@@ -388,14 +419,14 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     int nLambdaStatesTemp = nLambdaStates - zeroSnapLambdas.size();
     double[][] reducedPotentialsTemp = new double[nLambdaStates - zeroSnapLambdas.size()][numEvaluations];
     double[] mbarFEEstimatesTemp = new double[nLambdaStates - zeroSnapLambdas.size()];
-    int[] snapsTemp = new int[nLambdaStates - zeroSnapLambdas.size()];
+    double[] snapsTemp = new double[nLambdaStates - zeroSnapLambdas.size()];
     if (!zeroSnapLambdas.isEmpty()) {
       int index = 0;
       for (int i = 0; i < nLambdaStates; i++) {
         if (!zeroSnapLambdas.contains(i)) {
           reducedPotentialsTemp[index] = reducedPotentials[i];
           mbarFEEstimatesTemp[index] = mbarFEEstimates[i];
-          snapsTemp[index] = nSamples[i];
+          snapsTemp[index] = samplesPerState[i];
           index++;
         }
       }
@@ -404,25 +435,20 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     } else { // If there aren't any zero snap lambdas, just use the original arrays
       reducedPotentialsTemp = reducedPotentials;
       mbarFEEstimatesTemp = mbarFEEstimates;
-      snapsTemp = nSamples;
+      snapsTemp = samplesPerState;
     }
 
     // SCI iterations used to start optimization of MBAR objective function.
     // Optimizers can struggle when starting too far from the minimum, but SCI doesn't.
-    double[] prevMBAR = copyOf(mbarFEEstimatesTemp, nLambdaStatesTemp);
-    ;
     double omega = 1.5; // Parameter chosen empirically to work with most systems (> 2 works but not always).
     for (int i = 0; i < 10; i++) {
-      prevMBAR = copyOf(mbarFEEstimatesTemp, nLambdaStatesTemp);
+      double[] prevMBAR = copyOf(mbarFEEstimatesTemp, nLambdaStatesTemp);
       mbarFEEstimatesTemp = mbarSelfConsistentUpdate(reducedPotentialsTemp, snapsTemp, mbarFEEstimatesTemp);
       for (int j = 0; j < nLambdaStatesTemp; j++) { // SOR
         mbarFEEstimatesTemp[j] = omega * mbarFEEstimatesTemp[j] + (1 - omega) * prevMBAR[j];
       }
-      if (stream(mbarFEEstimatesTemp).anyMatch(Double::isInfinite) || stream(mbarFEEstimatesTemp).anyMatch(Double::isNaN)) {
+      if (!isFinite(mbarFEEstimatesTemp)) {
         throw new IllegalArgumentException("MBAR contains NaNs or Infs during startup SCI ");
-      }
-      if (converged(prevMBAR)) {
-        break;
       }
     }
     if (MultistateBennettAcceptanceRatio.VERBOSE) {
@@ -430,30 +456,29 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
       logger.info(" MBAR FE Estimates after 10 SCI iterations: " + Arrays.toString(mbarFEEstimatesTemp));
     }
 
-    try {
-      if (nLambdaStatesTemp > 100 && !converged(prevMBAR)) { // L-BFGS optimization for high granularity windows where hessian^-1 is expensive
+    if (nLambdaStatesTemp > 100) { // L-BFGS optimization for high granularity windows where the hessian is expensive
+      try {
         if (MultistateBennettAcceptanceRatio.VERBOSE) {
           logger.info(" L-BFGS optimization started.");
         }
+        sampledPotentials = reducedPotentialsTemp;
+        sampledSamplesPerState = snapsTemp;
         int mCorrections = 5;
-        double[] x = new double[nLambdaStatesTemp];
-        arraycopy(mbarFEEstimatesTemp, 0, x, 0, nLambdaStatesTemp);
+        double[] x = copyOf(mbarFEEstimatesTemp, nLambdaStatesTemp);
         double[] grad = mbarGradient(reducedPotentialsTemp, snapsTemp, mbarFEEstimatesTemp);
         double eps = 1.0E-4; // Gradient tolarance -> chosen since L-BFGS seems unstable with tight tolerances
         OptimizationListener listener = getOptimizationListener();
         LBFGS.minimize(nLambdaStatesTemp, mCorrections, x, mbarObjectiveFunction(reducedPotentialsTemp, snapsTemp, mbarFEEstimatesTemp),
             grad, eps, 1000, this, listener);
-        arraycopy(x, 0, mbarFEEstimatesTemp, 0, nLambdaStatesTemp);
-      } else if (!converged(prevMBAR)) { // Newton optimization if hessian inversion isn't too expensive
-        if (MultistateBennettAcceptanceRatio.VERBOSE) {
-          logger.info(" Newton optimization started.");
+        if (isFinite(x)) {
+          mbarFEEstimatesTemp = x;
         }
-        mbarFEEstimatesTemp = newton(mbarFEEstimatesTemp, reducedPotentialsTemp, snapsTemp, tolerance);
+      } catch (Exception e) {
+        logger.warning(" L-BFGS failed to converge. Message: " + e.getMessage());
       }
-    } catch (Exception e) {
-      logger.warning(" L-BFGS/Newton failed to converge. Finishing w/ self-consistent iteration. Message: " +
-          e.getMessage());
     }
+    // Newton optimization, which only needs a few iterations after L-BFGS.
+    mbarFEEstimatesTemp = newton(mbarFEEstimatesTemp, reducedPotentialsTemp, snapsTemp, tolerance);
     if (MultistateBennettAcceptanceRatio.VERBOSE) {
       logger.info(" MBAR FE Estimates after gradient optimization: " + Arrays.toString(mbarFEEstimatesTemp));
     }
@@ -461,31 +486,29 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     // Update the FE estimates with the optimized values from derivative-based optimization
     int count = 0;
     for (Integer i : sampledLambdas) {
-      if (!Double.isNaN(mbarFEEstimatesTemp[count])) { // Should be !NaN
-        mbarFEEstimates[i] = mbarFEEstimatesTemp[count];
-      }
-      count++;
+      mbarFEEstimates[i] = mbarFEEstimatesTemp[count++];
     }
 
-    // Self-consistent iteration is used to finish off optimization of MBAR objective function
-    int sciIter = 0;
-    while (!converged(prevMBAR) && sciIter < 1000) {
-      prevMBAR = copyOf(mbarFEEstimates, nLambdaStates);
-      mbarFEEstimates = mbarSelfConsistentUpdate(reducedPotentials, nSamples, mbarFEEstimates);
-      for (int i = 0; i < nLambdaStates; i++) { // SOR for acceleration
-        mbarFEEstimates[i] = omega * mbarFEEstimates[i] + (1 - omega) * prevMBAR[i];
-      }
-      if (stream(mbarFEEstimates).anyMatch(Double::isInfinite) || stream(mbarFEEstimates).anyMatch(Double::isNaN)) {
-        throw new IllegalArgumentException("MBAR estimate contains NaNs or Infs after iteration " + sciIter);
-      }
-      sciIter++;
+    // The free energies of states without samples are defined by those with samples.
+    reducedFreeEnergies = mbarSelfConsistentUpdate(reducedPotentials, samplesPerState, mbarFEEstimates);
+
+    // The weights for each state sum to 1 at convergence.
+    double maxError = 0.0;
+    for (double[] w : mbarW(reducedPotentials, samplesPerState, reducedFreeEnergies)) {
+      maxError = Math.max(maxError, abs(stream(w).sum() - 1.0));
     }
-    if (MultistateBennettAcceptanceRatio.VERBOSE) {
-      logger.info(" SCI iterations (max 1000): " + sciIter);
+    if (!(maxError < 1.0E-4)) {
+      logger.warning(format(" The MBAR free energies did not converge (the weights of a state differ from 1 by %8.2e).",
+          maxError));
     }
 
-    // Calculate uncertainties
-    double[][] theta = mbarTheta(reducedPotentials, nSamples, mbarFEEstimates); // Quite expensive
+    // Calculate uncertainties in kcal/mol.
+    double[][] theta = mbarTheta(reducedPotentials, samplesPerState, reducedFreeEnergies); // Quite expensive
+    for (int i = 0; i < nLambdaStates; i++) {
+      for (int j = 0; j < nLambdaStates; j++) {
+        theta[i][j] *= rtValues[i] * rtValues[j];
+      }
+    }
     mbarUncertainties = mbarUncertaintyCalc(theta);
     totalMBARUncertainty = mbarTotalUncertaintyCalc(theta);
     uncertaintyMatrix = diffMatrixCalculation(theta);
@@ -495,14 +518,14 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
 
     // Convert to kcal/mol & calculate differences/sums
     for (int i = 0; i < nLambdaStates; i++) {
-      mbarFEEstimates[i] = mbarFEEstimates[i] * rtValues[i];
+      mbarFEEstimates[i] = reducedFreeEnergies[i] * rtValues[i];
     }
     for (int i = 0; i < nFreeEnergyDiffs; i++) {
       mbarFEDifferenceEstimates[i] = mbarFEEstimates[i + 1] - mbarFEEstimates[i];
     }
 
-    mbarEnthalpy = mbarEnthalpyCalc(eAllFlat, mbarFEEstimates);
-    mbarEntropy = mbarEntropyCalc(mbarEnthalpy, mbarFEEstimates);
+    mbarEnthalpy = mbarEnthalpyCalc();
+    mbarEntropy = mbarEntropyCalc(mbarEnthalpy);
 
     totalMBAREstimate = stream(mbarFEDifferenceEstimates).sum();
   }
@@ -510,18 +533,13 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
   /* /////// Misc. Methods //////////// */
 
   /**
-   * Checks if the MBAR free energy estimates have converged by comparing the difference
-   * between the previous and current free energies. The tolerance is set by the user.
+   * Check that all values are finite.
    *
-   * @param prevMBAR previous MBAR free energy estimates.
-   * @return true if converged, false otherwise
+   * @param values The values to check.
+   * @return False if any value is infinite or NaN.
    */
-  private boolean converged(double[] prevMBAR) {
-    double[] differences = new double[prevMBAR.length];
-    for (int i = 0; i < prevMBAR.length; i++) {
-      differences[i] = abs(prevMBAR[i] - mbarFEEstimates[i]);
-    }
-    return stream(differences).allMatch(d -> d < tolerance);
+  private static boolean isFinite(double[] values) {
+    return stream(values).allMatch(Double::isFinite);
   }
 
   /**
@@ -535,7 +553,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    */
   private void logWeights() {
     logger.info(" MBAR Weight Matrix Information Collapsed:");
-    double[][] W = mbarW(reducedPotentials, nSamples, mbarFEEstimates);
+    double[][] W = mbarW(reducedPotentials, samplesPerState, reducedFreeEnergies);
     double[][] collapsedW = new double[W.length][W.length]; // Collapse W trajectory-wise (into K x K)
     for (int i = 0; i < nSamples.length; i++) {
       for (int j = 0; j < W.length; j++) {
@@ -572,7 +590,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @param freeEnergyEstimates free energies
    * @return The objective function value.
    */
-  private static double mbarObjectiveFunction(double[][] reducedPotentials, int[] snapsPerLambda, double[] freeEnergyEstimates) {
+  private static double mbarObjectiveFunction(double[][] reducedPotentials, double[] snapsPerLambda, double[] freeEnergyEstimates) {
     if (stream(freeEnergyEstimates).anyMatch(Double::isInfinite) || stream(freeEnergyEstimates).anyMatch(Double::isNaN)) {
       throw new IllegalArgumentException("MBAR contains NaNs or Infs.");
     }
@@ -604,7 +622,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @param freeEnergyEstimates free energies
    * @return Gradient for the mbar objective function.
    */
-  private static double[] mbarGradient(double[][] reducedPotentials, int[] snapsPerLambda, double[] freeEnergyEstimates) {
+  private static double[] mbarGradient(double[][] reducedPotentials, double[] snapsPerLambda, double[] freeEnergyEstimates) {
     int nStates = freeEnergyEstimates.length;
     double[] log_num_k = new double[nStates];
     double[] log_denom_n = new double[reducedPotentials[0].length];
@@ -646,13 +664,17 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @param freeEnergyEstimates free energies
    * @return Hessian for the mbar objective function.
    */
-  private static double[][] mbarHessian(double[][] reducedPotentials, int[] snapsPerLambda, double[] freeEnergyEstimates) {
+  private static double[][] mbarHessian(double[][] reducedPotentials, double[] snapsPerLambda, double[] freeEnergyEstimates) {
     int nStates = freeEnergyEstimates.length;
     double[][] W = mbarW(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
     // h = dot(W.T, W) * snapsPerLambda * snapsPerLambda[:, newaxis] - diag(W.sum(0) * snapsPerLambda)
     double[][] hessian = new double[nStates][nStates];
     for (int i = 0; i < nStates; i++) {
       for (int j = 0; j < nStates; j++) {
+        if (j < i) { // The upper triangle of row j is complete.
+          hessian[i][j] = hessian[j][i];
+          continue;
+        }
         double sum = 0.0;
         for (int k = 0; k < reducedPotentials[0].length; k++) {
           sum += W[i][k] * W[j][k];
@@ -683,7 +705,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @param freeEnergyEstimates free energies
    * @return W matrix.
    */
-  private static double[][] mbarW(double[][] reducedPotentials, int[] snapsPerLambda, double[] freeEnergyEstimates) {
+  private static double[][] mbarW(double[][] reducedPotentials, double[] snapsPerLambda, double[] freeEnergyEstimates) {
     int nStates = freeEnergyEstimates.length;
     double[] log_denom_n = new double[reducedPotentials[0].length];
     for (int i = 0; i < reducedPotentials[0].length; i++) {
@@ -709,20 +731,26 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     return W;
   }
 
-  private double[] mbarEnthalpyCalc(double[][] reducedPotentials, double[] mbarFEEstimates) {
-    double[] enthalpy = new double[mbarFEEstimates.length - 1];
-    double[] averagePotential = new double[mbarFEEstimates.length];
-    for (int i = 0; i < reducedPotentials.length; i++) {
-      averagePotential[i] = computeExpectations(eAllFlat[i])[i]; // average potential of ith lambda
+  /**
+   * Calculate the difference in average potential energy between neighboring states.
+   *
+   * @return The enthalpy differences in kcal/mol.
+   */
+  private double[] mbarEnthalpyCalc() {
+    double[][] W = mbarW(reducedPotentials, samplesPerState, reducedFreeEnergies);
+    double[] averagePotential = new double[nLambdaStates];
+    for (int i = 0; i < nLambdaStates; i++) {
+      averagePotential[i] = rtValues[i] * (computeExpectation(W[i], reducedPotentials[i]) + minPotential);
     }
+    double[] enthalpy = new double[nFreeEnergyDiffs];
     for (int i = 0; i < enthalpy.length; i++) {
       enthalpy[i] = averagePotential[i + 1] - averagePotential[i];
     }
     return enthalpy;
   }
 
-  private double[] mbarEntropyCalc(double[] mbarEnthalpy, double[] mbarFEEstimates) {
-    double[] entropy = new double[mbarFEEstimates.length - 1];
+  private double[] mbarEntropyCalc(double[] mbarEnthalpy) {
+    double[] entropy = new double[nFreeEnergyDiffs];
     for (int i = 0; i < entropy.length; i++) {
       entropy[i] = mbarEnthalpy[i] - mbarFEDifferenceEstimates[i]; // dG = dH - TdS || TdS = dH - dG
     }
@@ -882,8 +910,9 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     if (multiData) {
       mbarObservableEnsembleAverages = new double[oAllFlat.length];
       mbarObservableEnsembleAverageUncertainties = new double[oAllFlat.length];
+      double[][] W = mbarW(reducedPotentials, samplesPerState, reducedFreeEnergies);
       for (int i = 0; i < oAllFlat.length; i++) {
-        mbarObservableEnsembleAverages[i] = computeExpectations(oAllFlat[i])[i];
+        mbarObservableEnsembleAverages[i] = computeExpectation(W[i], oAllFlat[i]);
         if (uncertainties) {
           mbarObservableEnsembleAverageUncertainties[i] = computeExpectationStd(oAllFlat[i])[i];
         }
@@ -907,78 +936,49 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @return
    */
   private double[] computeExpectations(double[] samples) {
-    double[][] W = mbarW(reducedPotentials, nSamples, mbarFEEstimates);
-    if (W[0].length != samples.length) {
-      logger.severe("Samples and W matrix are not the same length. Exiting.");
-    }
+    double[][] W = mbarW(reducedPotentials, samplesPerState, reducedFreeEnergies);
     double[] expectation = new double[W.length];
     for (int i = 0; i < W.length; i++) {
-      for (int j = 0; j < W[i].length; j++) {
-        expectation[i] += W[i][j] * samples[j];
-      }
+      expectation[i] = computeExpectation(W[i], samples);
+    }
+    return expectation;
+  }
+
+  /**
+   * Compute the expectation of an observable for one state.
+   *
+   * @param weights The weight of each sample for the state.
+   * @param samples The value of the observable for each sample.
+   * @return The expectation.
+   */
+  private static double computeExpectation(double[] weights, double[] samples) {
+    if (weights.length != samples.length) {
+      logger.severe("Samples and W matrix are not the same length. Exiting.");
+    }
+    double expectation = 0.0;
+    for (int i = 0; i < weights.length; i++) {
+      expectation += weights[i] * samples[i];
     }
     return expectation;
   }
 
   /**
    * Eq. 13-15 in Shirts and Chodera (2008) for the MBAR observable uncertainty calculation.
-   * Originally implemented as seen in paper, but switched to logsumexp version because of
-   * Inf/NaN issues for large values captured in samples (i.e. potential energies).
    *
-   * @return WnA matrix.
+   * @param samples      The value of the observable for each sample, which must be positive.
+   * @param expectations The expectation of the observable for each state.
+   * @return The weight matrix followed by the weights for the observable.
    */
-  private double[][] mbarAugmentedW(double[] samples) {
-    int nStates = mbarFEEstimates.length;
-    // Enforce positivity of samples --> from pymbar
-    double minSample = stream(samples).min().getAsDouble() - 3 * java.lang.Math.ulp(1.0); // ulp to avoid zeros
-    if (minSample < 0) {
-      for (int i = 0; i < samples.length; i++) {
-        samples[i] -= minSample;
-      }
-    }
-    // Eq. 14 in Shirts and Chodera (2008)
-    double[][] logCATerms = new double[nStates][reducedPotentials[0].length];
-    double[] maxLogCATerm = new double[reducedPotentials[0].length];
-    Arrays.fill(maxLogCATerm, Double.NEGATIVE_INFINITY);
-    double[] logCA = new double[nStates];
-    double[] log_denom_n = new double[reducedPotentials[0].length];
-    for (int i = 0; i < reducedPotentials[0].length; i++) {
-      double[] temp = new double[nStates];
-      double maxTemp = Double.NEGATIVE_INFINITY;
-      for (int j = 0; j < nStates; j++) {
-        temp[j] = mbarFEEstimates[j] - reducedPotentials[j][i];
-        if (temp[j] > maxTemp) {
-          maxTemp = temp[j];
-        }
-      }
-      log_denom_n[i] = logSumExp(temp, nSamples, maxTemp);
-      for (int j = 0; j < nStates; j++) {
-        logCATerms[j][i] = log(samples[i]) - reducedPotentials[j][i] - log_denom_n[i];
-        if (logCATerms[j][i] > maxLogCATerm[i]) {
-          maxLogCATerm[j] = logCATerms[j][i];
-        }
-      }
-    }
+  private double[][] mbarAugmentedW(double[] samples, double[] expectations) {
+    int nStates = reducedFreeEnergies.length;
+    double[][] W = mbarW(reducedPotentials, samplesPerState, reducedFreeEnergies);
+    double[][] augmentedW = new double[nStates * 2][samples.length];
     for (int i = 0; i < nStates; i++) {
-      logCA[i] = logSumExp(logCATerms[i], maxLogCATerm[i]);
-    }
-    // Eq. 13 in Shirts and Chodera (2008)
-    double[][] WnA = new double[nStates][reducedPotentials[0].length];
-    double[][] Wna = new double[nStates][reducedPotentials[0].length]; // normal W matrix
-    for (int i = 0; i < nStates; i++) {
-      for (int j = 0; j < reducedPotentials[0].length; j++) {
-        WnA[i][j] = samples[j] * exp(-logCA[i] - reducedPotentials[i][j] - log_denom_n[j]);
-        Wna[i][j] = exp(-mbarFEEstimates[i] - reducedPotentials[i][j] - log_denom_n[j]);
+      augmentedW[i] = W[i];
+      for (int j = 0; j < samples.length; j++) {
+        // The normalization constant is the expectation (Eq. 14).
+        augmentedW[i + nStates][j] = W[i][j] * samples[j] / expectations[i];
       }
-    }
-    if (minSample < 0) { // reset samples
-      for (int i = 0; i < samples.length; i++) {
-        samples[i] += minSample;
-      }
-    }
-    double[][] augmentedW = new double[nStates * 2][reducedPotentials[0].length];
-    for (int i = 0; i < augmentedW.length; i++) {
-      augmentedW[i] = i < nStates ? Wna[i] : WnA[(i - nStates)];
     }
     return augmentedW;
   }
@@ -989,29 +989,27 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * into the W matrix calculation) to the original W matrix. This is then used to calculate
    * theta.
    *
-   * @param samples
-   * @return
+   * @param samples The value of the observable for each sample.
+   * @return The uncertainty of the observable for each state.
    */
   private double[] computeExpectationStd(double[] samples) {
-    int[] extendedSnaps = new int[nSamples.length * 2];
-    System.arraycopy(nSamples, 0, extendedSnaps, 0, nSamples.length);
-    RealMatrix theta = MatrixUtils.createRealMatrix(mbarTheta(extendedSnaps, mbarAugmentedW(samples)));
-    double[] expectations = computeExpectations(samples);
-    double[] diag = new double[expectations.length * 2];
-    for (int i = 0; i < expectations.length; i++) {
-      diag[i] = expectations[i];
-      diag[i + expectations.length] = expectations[i];
+    // The weights of the observable must be positive. Adding a constant does not change its uncertainty.
+    double min = stream(samples).min().orElse(0.0);
+    double max = stream(samples).max().orElse(0.0);
+    if (max == min) {
+      return new double[reducedFreeEnergies.length];
     }
-    RealMatrix diagMatrix = MatrixUtils.createRealDiagonalMatrix(diag);
-    theta = diagMatrix.multiply(theta).multiply(diagMatrix);
-    RealMatrix ul = theta.getSubMatrix(0, expectations.length - 1, 0, expectations.length - 1);
-    RealMatrix ur = theta.getSubMatrix(0, expectations.length - 1, expectations.length, expectations.length * 2 - 1);
-    RealMatrix ll = theta.getSubMatrix(expectations.length, expectations.length * 2 - 1, 0, expectations.length - 1);
-    RealMatrix lr = theta.getSubMatrix(expectations.length, expectations.length * 2 - 1, expectations.length, expectations.length * 2 - 1);
-    double[][] covA = ul.add(lr).subtract(ur).subtract(ll).getData(); // Loose precision here
-    double[] sigma = new double[covA.length];
-    for (int i = 0; i < covA.length; i++) {
-      sigma[i] = sqrt(abs(covA[i][i]));
+    double shift = 1.0E-6 * (max - min) - min;
+    double[] shiftedSamples = stream(samples).map(value -> value + shift).toArray();
+    double[] expectations = computeExpectations(shiftedSamples);
+
+    int nStates = expectations.length;
+    double[] extendedSnaps = copyOf(samplesPerState, 2 * nStates);
+    double[][] theta = mbarTheta(extendedSnaps, mbarAugmentedW(shiftedSamples, expectations));
+    double[] sigma = new double[nStates];
+    for (int i = 0; i < nStates; i++) {
+      double variance = theta[i][i] + theta[i + nStates][i + nStates] - 2.0 * theta[i][i + nStates];
+      sigma[i] = expectations[i] * sqrt(Math.max(variance, 0.0));
     }
     return sigma;
   }
@@ -1025,17 +1023,9 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     double[] uncertainties = new double[theta.length - 1];
     // del(dFij) = Theta[i,i] - 2 * Theta[i,j] + Theta[j,j]
     for (int i = 0; i < theta.length - 1; i++) {
-      // TODO: Figure out why negative var is happening (likely due to theta calculation differing from pymbar's)
       double variance = theta[i][i] - 2 * theta[i][i + 1] + theta[i + 1][i + 1];
-      if (variance < 0) {
-        if (MultistateBennettAcceptanceRatio.VERBOSE) {
-          logger.warning(" Negative variance detected in MBAR uncertainty calculation. " +
-              "Multiplying by -1 to get real value. Check diff matrix to see which variances were negative. " +
-              "They should be NaN.");
-        }
-        variance *= -1;
-      }
-      uncertainties[i] = sqrt(variance);
+      // Round-off can give a negative value if the states are identical.
+      uncertainties[i] = sqrt(Math.max(variance, 0.0));
     }
     return uncertainties;
   }
@@ -1048,7 +1038,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    */
   private static double mbarTotalUncertaintyCalc(double[][] theta) {
     int nStates = theta.length;
-    return sqrt(abs(theta[0][0] - 2 * theta[0][nStates - 1] + theta[nStates - 1][nStates - 1]));
+    return sqrt(Math.max(theta[0][0] - 2 * theta[0][nStates - 1] + theta[nStates - 1][nStates - 1], 0.0));
   }
 
   /**
@@ -1062,7 +1052,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @param freeEnergies      free energies
    * @return Theta matrix.
    */
-  private static double[][] mbarTheta(double[][] reducedPotentials, int[] snapsPerState, double[] freeEnergies) {
+  private static double[][] mbarTheta(double[][] reducedPotentials, double[] snapsPerState, double[] freeEnergies) {
     return mbarTheta(snapsPerState, mbarW(reducedPotentials, snapsPerState, freeEnergies));
   }
 
@@ -1073,23 +1063,50 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @param W
    * @return
    */
-  private static double[][] mbarTheta(int[] snapsPerState, double[][] W) {
-    RealMatrix WMatrix = MatrixUtils.createRealMatrix(W).transpose();
-    RealMatrix I = MatrixUtils.createRealIdentityMatrix(snapsPerState.length);
-    RealMatrix NkMatrix = MatrixUtils.createRealDiagonalMatrix(stream(snapsPerState).mapToDouble(i -> i).toArray());
-    SingularValueDecomposition svd = new SingularValueDecomposition(WMatrix);
-    RealMatrix V = svd.getV();
-    RealMatrix S = MatrixUtils.createRealDiagonalMatrix(svd.getSingularValues());
+  private static double[][] mbarTheta(double[] snapsPerState, double[][] W) {
+    int nStates = W.length;
+    // The right singular vectors (V) and singular values (S) of W are available from its K x K product.
+    double[][] product = new double[nStates][nStates];
+    for (int i = 0; i < nStates; i++) {
+      for (int j = i; j < nStates; j++) {
+        double sum = 0.0;
+        for (int k = 0; k < W[i].length; k++) {
+          sum += W[i][k] * W[j][k];
+        }
+        product[i][j] = sum;
+        product[j][i] = sum;
+      }
+    }
+    EigenDecomposition eigen = new EigenDecomposition(MatrixUtils.createRealMatrix(product));
+    RealMatrix V = eigen.getV();
+    RealMatrix S = MatrixUtils.createRealDiagonalMatrix(
+        stream(eigen.getRealEigenvalues()).map(value -> sqrt(Math.max(value, 0.0))).toArray());
+    RealMatrix I = MatrixUtils.createRealIdentityMatrix(nStates);
+    RealMatrix NkMatrix = MatrixUtils.createRealDiagonalMatrix(snapsPerState);
 
     // W.T @ (I - W @ diag(snapsPerState) @ W.T)^-1 @ W
     // = V @ S @ (I - S @ V.T @ diag(snapsPerState) @ V @ S)^-1 @ S @ V.T
-    RealMatrix theta = S.multiply(V.transpose());
-    theta = theta.multiply(NkMatrix).multiply(V).multiply(S);
-    theta = I.subtract(theta);
-    theta = MatrixUtils.inverse(theta); // pinv equivalent
-    theta = V.multiply(S).multiply(theta).multiply(S).multiply(V.transpose());
+    RealMatrix VS = V.multiply(S);
+    RealMatrix theta = I.subtract(VS.transpose().multiply(NkMatrix).multiply(VS));
+    return VS.multiply(pseudoInverse(theta)).multiply(VS.transpose()).getData();
+  }
 
-    return theta.getData();
+  /**
+   * Compute the pseudo-inverse of a symmetric matrix. The matrix used to compute theta is always singular,
+   * because the free energies are only defined up to a constant.
+   *
+   * @param matrix A symmetric matrix.
+   * @return The pseudo-inverse.
+   */
+  private static RealMatrix pseudoInverse(RealMatrix matrix) {
+    // Remove any asymmetry due to round-off.
+    EigenDecomposition eigen = new EigenDecomposition(matrix.add(matrix.transpose()).scalarMultiply(0.5));
+    double[] values = eigen.getRealEigenvalues();
+    // The same tolerance is used by PyMBAR.
+    double tolerance = 1.0E-10 * stream(values).map(Math::abs).max().orElse(0.0);
+    RealMatrix inverse = MatrixUtils.createRealDiagonalMatrix(
+        stream(values).map(value -> abs(value) > tolerance ? 1.0 / value : 0.0).toArray());
+    return eigen.getV().multiply(inverse).multiply(eigen.getVT());
   }
 
   /**
@@ -1103,7 +1120,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     double[][] diffMatrix = new double[theta.length][theta.length];
     for (int i = 0; i < diffMatrix.length; i++) {
       for (int j = 0; j < diffMatrix.length; j++) {
-        diffMatrix[i][j] = sqrt(theta[i][i] - 2 * theta[i][j] + theta[j][j]);
+        diffMatrix[i][j] = sqrt(Math.max(theta[i][i] - 2 * theta[i][j] + theta[j][j], 0.0));
       }
     }
     return diffMatrix;
@@ -1119,7 +1136,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @param freeEnergyEstimates free energies
    * @return updated free energies
    */
-  private static double[] mbarSelfConsistentUpdate(double[][] reducedPotential, int[] snapsPerLambda,
+  private static double[] mbarSelfConsistentUpdate(double[][] reducedPotential, double[] snapsPerLambda,
                                                    double[] freeEnergyEstimates) {
     int nStates = freeEnergyEstimates.length;
     double[] updatedF_k = new double[nStates];
@@ -1160,43 +1177,35 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
   }
 
   /**
-   * Newton-Raphson step for MBAR optimization. Falls back to the steepest descent if hessian is singular.
-   * <p>
-   * The matrix can come back from being singular after several iterations, so it isn't worth moving to L-BFGS.
+   * Newton-Raphson step for MBAR optimization. The first free energy is constant, because the free energies are
+   * only defined up to a constant.
    *
-   * @param n        current free energies.
-   * @param grad     gradient of the objective function.
-   * @param hessian  hessian of the objective function.
-   * @param stepSize step size for the Newton-Raphson step.
-   * @return updated free energies.
+   * @param n       current free energies.
+   * @param grad    gradient of the objective function.
+   * @param hessian hessian of the objective function.
+   * @return updated free energies, or null if the hessian is singular.
    */
-  private static double[] newtonStep(double[] n, double[] grad, double[][] hessian, double stepSize) {
-    double[] nPlusOne = new double[n.length];
-    double[] step;
-    try {
-      RealMatrix hessianInverse = MatrixUtils.inverse(MatrixUtils.createRealMatrix(hessian));
-      step = hessianInverse.preMultiply(grad);
-    } catch (IllegalArgumentException e) {
-      if (MultistateBennettAcceptanceRatio.VERBOSE) {
-        logger.info(" Singular matrix detected in MBAR Newton-Raphson step. Performing steepest descent step.");
+  private static double[] newtonStep(double[] n, double[] grad, double[][] hessian) {
+    int size = n.length - 1;
+    double[] nPlusOne = copyOf(n, n.length);
+    if (size > 0) {
+      try {
+        RealMatrix matrix = MatrixUtils.createRealMatrix(hessian).getSubMatrix(1, size, 1, size);
+        double[] step = new LUDecomposition(matrix).getSolver()
+            .solve(new ArrayRealVector(grad, 1, size)).toArray();
+        for (int i = 0; i < size; i++) {
+          nPlusOne[i + 1] -= step[i];
+        }
+      } catch (SingularMatrixException e) {
+        return null;
       }
-      step = grad;
-      stepSize = 1e-5;
-    }
-    // Zero out the first term of the step
-    double temp = step[0];
-    step[0] = 0.0;
-    for (int i = 1; i < step.length; i++) {
-      step[i] -= temp;
-    }
-    for (int i = 0; i < n.length; i++) {
-      nPlusOne[i] = n[i] - step[i] * stepSize;
     }
     return nPlusOne;
   }
 
   /**
-   * Newton-Raphson optimization for MBAR.
+   * Newton-Raphson optimization for MBAR. If overlap between states is poor, then Newton steps can diverge, so
+   * a self-consistent iteration is used instead whenever it has a smaller gradient (as in PyMBAR).
    *
    * @param freeEnergyEstimates free energies.
    * @param reducedPotentials   energies.
@@ -1205,31 +1214,47 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @return updated free energies.
    */
   private static double[] newton(double[] freeEnergyEstimates, double[][] reducedPotentials,
-                                 int[] snapsPerLambda, double tolerance) {
+                                 double[] snapsPerLambda, double tolerance) {
     double[] grad = mbarGradient(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
-    double[][] hessian = mbarHessian(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
-    double[] f_kPlusOne = newtonStep(freeEnergyEstimates, grad, hessian, 1.0);
-    int iter = 1;
-    while (iter < 15) { // Quadratic convergence is expected, SCI will run anyway
-      freeEnergyEstimates = f_kPlusOne;
-      grad = mbarGradient(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
-      hessian = mbarHessian(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
-      // Catches singular matrices and performs steepest descent
-      f_kPlusOne = newtonStep(freeEnergyEstimates, grad, hessian, 1.0);
-      double eps = 0.0;
-      for (int i = 0; i < freeEnergyEstimates.length; i++) {
-        eps += abs(grad[i]);
+    int maxIterations = 1000;
+    int iter = 0;
+    while (iter < maxIterations) {
+      iter++;
+      double[] update = mbarSelfConsistentUpdate(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
+      double[] updateGrad = mbarGradient(reducedPotentials, snapsPerLambda, update);
+      double[] newton = newtonStep(freeEnergyEstimates, grad,
+          mbarHessian(reducedPotentials, snapsPerLambda, freeEnergyEstimates));
+      if (newton != null && isFinite(newton)) {
+        double[] newtonGrad = mbarGradient(reducedPotentials, snapsPerLambda, newton);
+        if (isFinite(newtonGrad) && sumAbs(newtonGrad) <= sumAbs(updateGrad)) {
+          update = newton;
+          updateGrad = newtonGrad;
+        }
       }
-      if (eps < tolerance) {
+      // The Newton step is the distance to the minimum, while self-consistent iterations can be slow.
+      double[] step = newton != null && isFinite(newton) ? newton : update;
+      double change = 0.0;
+      for (int i = 0; i < step.length; i++) {
+        double difference = (step[i] - step[0]) - (freeEnergyEstimates[i] - freeEnergyEstimates[0]);
+        change = Math.max(change, abs(difference));
+      }
+      freeEnergyEstimates = update;
+      grad = updateGrad;
+      if (change < tolerance) {
         break;
       }
-      iter++;
     }
     if (MultistateBennettAcceptanceRatio.VERBOSE) {
-      logger.info(" Newton iterations (max 15): " + iter);
+      logger.info(format(" Newton iterations (max %d): %d", maxIterations, iter));
     }
+    return freeEnergyEstimates;
+  }
 
-    return f_kPlusOne;
+  /**
+   * Sum the absolute values.
+   */
+  private static double sumAbs(double[] values) {
+    return stream(values).map(Math::abs).sum();
   }
 
   /**
@@ -1242,7 +1267,8 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @return the sum
    */
   private static double logSumExp(double[] values, double max) {
-    int[] b = fill(new int[values.length], 1);
+    double[] b = new double[values.length];
+    Arrays.fill(b, 1.0);
     return logSumExp(values, b, max);
   }
 
@@ -1258,7 +1284,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * @param b      Weights for each value in the array.
    * @return the sum
    */
-  private static double logSumExp(double[] values, int[] b, double max) {
+  private static double logSumExp(double[] values, double[] b, double max) {
     // ChatGPT mostly wrote this and I tweaked it to match more closely with scipy's log-sum-exp implementation
     // Find the maximum value in the array.
     assert values.length == b.length : "values and b must be the same length";
@@ -1320,7 +1346,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     for (int i = 1; i < x.length; i++) {
       x[i] -= tempO;
     }
-    return mbarObjectiveFunction(reducedPotentials, nSamples, x);
+    return mbarObjectiveFunction(sampledPotentials, sampledSamplesPerState, x);
   }
 
   /**
@@ -1337,9 +1363,9 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     for (int i = 1; i < x.length; i++) {
       x[i] -= tempO;
     }
-    double[] tempG = mbarGradient(reducedPotentials, nSamples, x);
+    double[] tempG = mbarGradient(sampledPotentials, sampledSamplesPerState, x);
     arraycopy(tempG, 0, g, 0, g.length);
-    return mbarObjectiveFunction(reducedPotentials, nSamples, x);
+    return mbarObjectiveFunction(sampledPotentials, sampledSamplesPerState, x);
   }
 
   @Override
@@ -1476,7 +1502,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
    * excess of samples. "PASS" indicates that the test passed, while "FAIL" followed by the
    * method name indicates that the test failed.
    * <p>
-   * Last updated - 06/11/2024
+   * Last updated - 12/29/2026
    *
    * @return array of test results
    */
@@ -1492,20 +1518,18 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     double[][][] u_kln = (double[][][]) sampleResult[1];
     double[] temps = {1 / Constants.R};
     MultistateBennettAcceptanceRatio mbar = new MultistateBennettAcceptanceRatio(O_k, u_kln, temps, 1.0E-7, MultistateBennettAcceptanceRatio.SeedType.ZEROS);
-    MultistateBennettAcceptanceRatio mbarHigherTol = new MultistateBennettAcceptanceRatio(O_k, u_kln, temps, 1.0, MultistateBennettAcceptanceRatio.SeedType.ZEROS);
     String[] results = new String[7];
     // Get required information for all methods
     double[][] reducedPotentials = mbar.getReducedPotentials();
     double[] freeEnergyEstimates = mbar.getMBARFreeEnergies();
-    double[] highTolFEEstimates = mbarHigherTol.getMBARFreeEnergies();
+    // Free energies that are not converged.
+    double[] highTolFEEstimates = new double[]{0.0, 0.35798124225733474, 0.44721370511807645, 0.477203739646745};
     double[] zeros = new double[freeEnergyEstimates.length];
-    int[] snapsPerLambda = mbar.getSnaps();
+    double[] snapsPerLambda = mbar.samplesPerState;
 
     // getMBARFreeEnergies()
-    double[] expectedFEEstimates = new double[]{0.0, 0.3474485596619945, 0.5460865684340613, 0.6866650788765148};
-    boolean pass = normDiff(freeEnergyEstimates, expectedFEEstimates) < 1e-5;
-    expectedFEEstimates = new double[]{0.0, 0.35798124225733474, 0.44721370511807645, 0.477203739646745};
-    pass = normDiff(highTolFEEstimates, expectedFEEstimates) < 1e-5 && pass;
+    double[] expectedFEEstimates = new double[]{0.0, 0.3474485765, 0.5460865697, 0.6866650969}; // PyMBAR 4.0.3
+    boolean pass = normDiff(freeEnergyEstimates, expectedFEEstimates) < 1e-8;
     results[0] = pass ? "PASS" : "FAIL getMBARFreeEnergies()";
 
     // mbarObjectiveFunction()
@@ -1519,7 +1543,7 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
 
     // mbarGradient()
     double[] gradient = mbarGradient(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
-    double[] expected = new double[]{6.067113034191607E-4, -8.777718552011038E-4, 8.210768953631487E-4, -5.500246369471995E-4};
+    double[] expected = new double[4]; // The gradient is zero at convergence.
     pass = !(normDiff(gradient, expected) > 4e-5);
     gradient = mbarGradient(reducedPotentials, snapsPerLambda, highTolFEEstimates);
     expected = new double[]{1969.705314577408, 5108.841258429764, -1072.9526887468976, -6005.593884267446};
@@ -1531,7 +1555,8 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
 
     pass = true;
     // mbarHessian()
-    double[][] hessian = mbarHessian(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
+    double[][] hessian = mbarHessian(reducedPotentials, snapsPerLambda,
+        new double[]{0.0, 0.3474485596619945, 0.5460865684340613, 0.6866650788765148});
     double[][] expected2d = new double[][]{{47600.586808418964, -29977.008359691405, -12870.425573135915, -4753.1528755909385},
         {-29977.008359691405, 63767.745823769576, -24597.198354108747, -9193.539109971487},
         {-12870.425573135915, -24597.198354108747, 64584.87112481013, -27117.247197561417},
@@ -1555,11 +1580,11 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
     // mbarTheta() --> Checked by diffMatrix
     double[][] theta = mbarTheta(reducedPotentials, snapsPerLambda, freeEnergyEstimates);
     double[][] diff = diffMatrixCalculation(theta);
-    expected2d = new double[][]{{0.0, 0.001953125, 0.003400485419234404, 0.004858337095247168},
-        {0.0020716018980074633, 0.0, 0.002042627017905458, 0.004055968683065466},
-        {0.003435363105339426, 0.002042627017905458, 0.0, 0.002560568476977909},
-        {0.0048828125, 0.004055968683065466, 0.0025135815773894045, 0.0}};
-    pass = !(normDiff(diff, expected2d) > 16e-5);
+    expected2d = new double[][]{{0.0, 0.0020153934, 0.0034366570, 0.0049096903}, // PyMBAR 4.0.3
+        {0.0020153934, 0.0, 0.0020625264, 0.0040636251},
+        {0.0034366570, 0.0020625264, 0.0, 0.0026121848},
+        {0.0049096903, 0.0040636251, 0.0026121848, 0.0}};
+    pass = !(normDiff(diff, expected2d) > 1e-8);
     results[4] = pass ? "PASS" : "FAIL mbarTheta() or diffMatrixCalculation()";
 
     pass = true;

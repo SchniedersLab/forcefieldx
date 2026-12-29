@@ -49,9 +49,6 @@ public class MBARFilesTest extends AlgorithmsTest {
      */
     @Test
     public void testMBARFiles() {
-        if (!ffxOpenMM) {
-            return;
-        }
         String filepath = getResourcePath("testBar/mbarFiles");
         String[] args = {"--seed", "zeros", "--nb", "0", filepath};
         binding.setVariable("args", args);
@@ -64,6 +61,10 @@ public class MBARFilesTest extends AlgorithmsTest {
         Assert.assertNotNull(mbarEstimator);
 
         double sum = mbarEstimator.getTotalFreeEnergyDifference();
-        Assert.assertEquals(72.7092, sum, 1e-2);
+        // PyMBAR 4.0.3
+        Assert.assertEquals(72.7092228154, sum, 1e-6);
+        Assert.assertEquals(0.0380709134, mbarEstimator.getTotalFEDifferenceUncertainty(), 1e-6);
+        Assert.assertEquals(16.3748151865, mbarEstimator.getEnthalpyDifferences()[0], 1e-5);
+        Assert.assertEquals(-1.0137196889, mbarEstimator.getEnthalpyDifferences()[9], 1e-5);
     }
 }

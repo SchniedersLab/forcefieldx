@@ -186,6 +186,9 @@ public class MBARFilter {
     if (windowsRead != windows) {
       logger.severe("Failed to read all files in " + fileLocation.getAbsolutePath());
     }
+    // Windows without samples do not have a temperature, so use that of the first window with samples.
+    double temperature = Arrays.stream(temperatures).filter(t -> !Double.isNaN(t)).findFirst().orElse(298.15);
+    Arrays.setAll(temperatures, i -> Double.isNaN(temperatures[i]) ? temperature : temperatures[i]);
     int minSnaps = min(snaps);
     int maxSnaps = max(snaps);
 
@@ -287,7 +290,7 @@ public class MBARFilter {
           tempFileEnergies.get(i).add(Double.NaN);
         }
         snaps[state] = 0;
-        temperatures[state] = 298; // Assumed default temp since 0 leads to division by zero
+        temperatures[state] = Double.NaN; // Set to the temperature of the other windows by parseFiles.
         MultistateBennettAcceptanceRatio.FORCE_ZEROS_SEED = true;
         if (state != 0) {
           numLambdas[state] = numLambdas[state - 1];
@@ -437,6 +440,10 @@ public class MBARFilter {
       int state2 = Integer.parseInt(f2.getName().split("\\.")[0].split("_")[1]);
       return Integer.compare(state1, state2);
     });
+    // The energies and temperatures are restored below, because they may be needed again.
+    double[][][] energies = eAll;
+    double[][] energiesFlat = eAllFlat;
+    double[] windowTemperatures = temperatures.clone();
     if (oneFile) {
       eAllFlat = readFile(barFiles[0].getName(), 0);
       multiDataObservable = eAllFlat.length != numLambda;
@@ -485,6 +492,9 @@ public class MBARFilter {
         mbar.setObservableData(eAllFlat, false);
       }
     }
+    eAll = energies;
+    eAllFlat = energiesFlat;
+    temperatures = windowTemperatures;
 
     return true;
   }
