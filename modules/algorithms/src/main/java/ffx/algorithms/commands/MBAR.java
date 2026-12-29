@@ -105,6 +105,10 @@ public class MBAR extends AlgorithmsCommand {
       description = "Data comes from continuous lambda source and only contains mbar file.")
   private boolean continuousLambda = false;
 
+  @Option(names = {"-t", "--temperature"}, paramLabel = "298.15",
+      description = "Temperature (K) of the trajectory, which is written to the MBAR file with its energies. The analysis of MBAR files uses the temperatures from the files.")
+  private double temperature = 298.15;
+
   @Option(names = {"--outputDir", "--oD"}, paramLabel = "",
       description = "Where to place MBAR files. Default is ../mbarFiles/energy_(window#).mbar. Will write out a file called energy_0.mbar.")
   private String outputDirectory = "";
@@ -217,14 +221,14 @@ public class MBAR extends AlgorithmsCommand {
       // Write MBAR file with window number, although this will be reassigned by the file filter based on
       // placement relative to other fileNames with energy values.
       File outputFile = new File(outputDir, "energy_" + window + ".mbar");
-      //TODO: Fix atrocious setting of temperatures
+      logger.info(format(" Temperature written to the MBAR file: %8.3f K", temperature));
       double[][][] energiesAndDerivatives = getEnergyForLambdas(files, numLambda);
       double[][] energies = energiesAndDerivatives[0]; // Long step!
-      MultistateBennettAcceptanceRatio.writeFile(energies, outputFile, 298); // Assume 298 K
+      MultistateBennettAcceptanceRatio.writeFile(energies, outputFile, temperature);
       if (lambdaDerivative) {
         double[][] lambdaDerivatives = energiesAndDerivatives[1];
         File outputDerivFile = new File(outputDir, "derivatives_" + window + ".mbar");
-        MultistateBennettAcceptanceRatio.writeFile(lambdaDerivatives, outputDerivFile, 298);
+        MultistateBennettAcceptanceRatio.writeFile(lambdaDerivatives, outputDerivFile, temperature);
       }
       return this;
     }
@@ -255,6 +259,18 @@ public class MBAR extends AlgorithmsCommand {
       return this;
     }
     MultistateBennettAcceptanceRatio.VERBOSE = verbose;
+
+    // Report the temperatures from the MBAR files.
+    double[] temperatures = filter.getTemperatures();
+    double minTemperature = Arrays.stream(temperatures).min().orElse(temperature);
+    double maxTemperature = Arrays.stream(temperatures).max().orElse(temperature);
+    if (minTemperature == maxTemperature) {
+      logger.info(format(" Temperature from the MBAR files: %8.3f K", minTemperature));
+    } else {
+      // Absolute energies are divided by RT, so mixing 298 K and 298.15 K can add an error of several kcal/mol.
+      logger.warning(format(" The MBAR files have different temperatures: %s K", Arrays.toString(temperatures)));
+      logger.warning(" This is only correct if the windows were sampled at these temperatures.");
+    }
 
     // Runs calculation on class creation
     mbar = filter.getMBAR(seed, tol);
@@ -428,7 +444,7 @@ public class MBAR extends AlgorithmsCommand {
     // Read in files and meta-details
     for (int i = 0; i < numTopologies; i++) {
       molecularAssemblies[i] = alchemicalOptions.openFile(algorithmFunctions, topologyOptions,
-          threadsPerTopology, files[i].getName(), i);
+          threadsPerTopology, files[i].getPath(), i);
       openers[i] = algorithmFunctions.getFilter();
     }
 

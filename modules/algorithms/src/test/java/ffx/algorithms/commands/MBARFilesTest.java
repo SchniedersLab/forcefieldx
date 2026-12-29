@@ -39,8 +39,15 @@ package ffx.algorithms.commands;
 
 import ffx.algorithms.misc.AlgorithmsTest;
 import ffx.numerics.estimator.MultistateBennettAcceptanceRatio;
+import ffx.utilities.Constants;
 import org.junit.Assert;
 import org.junit.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MBARFilesTest extends AlgorithmsTest {
 
@@ -66,5 +73,45 @@ public class MBARFilesTest extends AlgorithmsTest {
         Assert.assertEquals(0.0380709134, mbarEstimator.getTotalFEDifferenceUncertainty(), 1e-6);
         Assert.assertEquals(16.3748151865, mbarEstimator.getEnthalpyDifferences()[0], 1e-5);
         Assert.assertEquals(-1.0137196889, mbarEstimator.getEnthalpyDifferences()[9], 1e-5);
+    }
+
+    /**
+     * Evaluate the energies of two windows at 310 K, and analyze them. The temperature has to be written to
+     * the MBAR files, and used by the analysis.
+     */
+    @Test
+    public void testTemperature() throws IOException {
+        // An archive with two snapshots.
+        List<String> snapshot = Files.readAllLines(Path.of(getResourcePath("watertiny.xyz")));
+        List<String> archive = new ArrayList<>(snapshot);
+        snapshot.set(1, "    9.421500     9.421500     9.421500    90.000000    90.000000    90.000000");
+        archive.addAll(snapshot);
+
+        Path directory = registerTemporaryDirectory();
+        for (int window = 0; window < 2; window++) {
+            Path windowDirectory = Files.createDirectory(directory.resolve(Integer.toString(window)));
+            Path xyz = windowDirectory.resolve("water.xyz");
+            Files.write(xyz, snapshot);
+            Files.write(windowDirectory.resolve("water.arc"), archive);
+            Files.writeString(windowDirectory.resolve("water.properties"), "forcefield amoeba-water-2003\n");
+            String[] args = {"-t", "310", "--nL", "2", "--lD", "--ac", "1-3", xyz.toString()};
+            binding.setVariable("args", args);
+            new MBAR(binding).run();
+        }
+
+        // Each header has the number of snapshots and the temperature.
+        Path mbarFiles = directory.resolve("mbarFiles");
+        for (String name : List.of("energy_0", "energy_1", "derivatives_0", "derivatives_1")) {
+            List<String> lines = Files.readAllLines(mbarFiles.resolve(name + ".mbar"));
+            Assert.assertEquals("Header of " + name, "2 310.0", lines.getFirst());
+            Assert.assertEquals(3, lines.size());
+        }
+
+        String[] args = {"--seed", "zeros", mbarFiles.toString()};
+        binding.setVariable("args", args);
+        MBAR mbar = new MBAR(binding).run();
+        for (double rt : mbar.mbar.rtValues) {
+            Assert.assertEquals(310.0 * Constants.R, rt, 1.0e-10);
+        }
     }
 }

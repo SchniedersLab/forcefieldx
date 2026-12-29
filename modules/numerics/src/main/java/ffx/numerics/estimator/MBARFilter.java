@@ -142,6 +142,15 @@ public class MBARFilter {
   }
 
   /**
+   * Get the temperature of each window.
+   *
+   * @return a copy of the temperatures read from the files (in Kelvin).
+   */
+  public double[] getTemperatures() {
+    return temperatures.clone();
+  }
+
+  /**
    * 10% of the total samples at different time points.
    *
    * @param seedType  the seed type to use.
