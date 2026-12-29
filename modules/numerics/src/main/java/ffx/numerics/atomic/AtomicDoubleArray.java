@@ -58,7 +58,8 @@ public interface AtomicDoubleArray {
   void add(int threadID, int index, double value);
 
   /**
-   * Ensure the AtomicDoubleArray instance has at least the specified size.
+   * Ensure the AtomicDoubleArray instance has at least the specified size. Existing values may be lost,
+   * so call the `reset` method before using the array.
    *
    * @param size The required size of the array.
    */
@@ -74,7 +75,7 @@ public interface AtomicDoubleArray {
   double get(int index);
 
   /**
-   * Perform reduction between the given lower and upper bounds, if necessary.
+   * Perform reduction between the given lower and upper bounds (inclusive), if necessary.
    *
    * @param lowerBound The lower bound of the range.
    * @param upperBound The upper bound of the range.
@@ -91,7 +92,8 @@ public interface AtomicDoubleArray {
   void reduce(ParallelTeam parallelTeam, int lowerBound, int upperBound);
 
   /**
-   * Reset the double array values to zero within the specified bounds.
+   * Reset the double array values to zero within the specified bounds (inclusive). This applies to the
+   * contributions of all threads, so other threads must not be adding to this range.
    *
    * @param threadID   The thread ID.
    * @param lowerBound The lower bound of the reset range.
@@ -109,7 +111,8 @@ public interface AtomicDoubleArray {
   void reset(ParallelTeam parallelTeam, int lowerBound, int upperBound);
 
   /**
-   * Scale the value of the double array at the specified index.
+   * Scale the value of the double array at the specified index. Other threads must not be changing this
+   * value, and the MULTI implementation should be reduced first and then use a threadID of 0.
    *
    * @param threadID The thread ID.
    * @param index    The index of the array.
@@ -118,7 +121,8 @@ public interface AtomicDoubleArray {
   void scale(int threadID, int index, double value);
 
   /**
-   * Set the value of the double array at the specified index.
+   * Set the value of the double array at the specified index. Other threads must not be changing this
+   * value, and the MULTI implementation should be reduced first and then use a threadID of 0.
    *
    * @param threadID The thread ID.
    * @param index    The index of the array.

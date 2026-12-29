@@ -41,8 +41,6 @@ import edu.rit.pj.IntegerForLoop;
 import edu.rit.pj.ParallelRegion;
 import edu.rit.pj.ParallelTeam;
 import edu.rit.pj.reduction.SharedDoubleArray;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * PJDoubleArray implements the AtomicDoubleArray interface using the Parallel Java class
@@ -58,8 +56,6 @@ import java.util.logging.Logger;
  * @since 1.0
  */
 public class PJDoubleArray implements AtomicDoubleArray {
-
-  private static final Logger logger = Logger.getLogger(PJDoubleArray.class.getName());
 
   private SharedDoubleArray array;
   private int arraySize;
@@ -159,7 +155,7 @@ public class PJDoubleArray implements AtomicDoubleArray {
             }
           });
     } catch (Exception e) {
-      logger.log(Level.WARNING, "Exception resetting a PJDoubleArray", e);
+      throw new RuntimeException(" Exception resetting a PJDoubleArray", e);
     }
   }
 

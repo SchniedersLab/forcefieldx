@@ -40,20 +40,20 @@ package ffx.numerics.atomic;
 import edu.rit.pj.IntegerForLoop;
 import edu.rit.pj.ParallelRegion;
 import edu.rit.pj.ParallelTeam;
-import java.util.Arrays;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+
+import static java.util.Arrays.fill;
 
 /**
  * The MultiDoubleArray avoids the need for Atomic variables, but at the cost of storing a full size
  * double array for each thread.
+ * <p>
+ * The value of an element is the sum over all threads, which is collected into the array of thread 0
+ * by the <code>reduce</code> methods. After a reduction, use a threadID of 0 to scale or set a value.
  *
  * @author Michael J. Schnieders
  * @since 1.0
  */
 public class MultiDoubleArray implements AtomicDoubleArray {
-
-  private static final Logger logger = Logger.getLogger(MultiDoubleArray.class.getName());
 
   private final int threadCount;
 
@@ -108,7 +108,8 @@ public class MultiDoubleArray implements AtomicDoubleArray {
   }
 
   /**
-   * Reduce contributions from each thread into the main thread's array.
+   * Reduce contributions from each thread into the main thread's array. The contributions of the other
+   * threads are set to zero, so that a second reduction does not add them again.
    *
    * @param lb lower bound index.
    * @param ub upper bound index.
@@ -123,7 +124,7 @@ public class MultiDoubleArray implements AtomicDoubleArray {
   }
 
   /**
-   * Perform reductions from one thread's array to the main array.
+   * Move the contributions from one thread's array to the main array.
    *
    * @param mainArray   the main array where reductions are stored.
    * @param threadArray the thread-specific array contributing to the reduction.
@@ -133,6 +134,7 @@ public class MultiDoubleArray implements AtomicDoubleArray {
   private void reduceFromThreads(double[] mainArray, double[] threadArray, int lb, int ub) {
     for (int i = lb; i <= ub; i++) {
       mainArray[i] += threadArray[i];
+      threadArray[i] = 0.0;
     }
   }
 
@@ -154,16 +156,26 @@ public class MultiDoubleArray implements AtomicDoubleArray {
         }
       });
     } catch (Exception e) {
-      logger.log(Level.WARNING, "Exception reducing a MultiDoubleArray", e);
+      throw new RuntimeException(" Exception reducing a MultiDoubleArray", e);
     }
   }
 
   /**
-   * {@inheritDoc}
+   * Reset the values within the specified bounds for all threads.
+   * <p>
+   * Resetting only the array of the calling thread is not sufficient. A parallel loop does not call
+   * its run method for threads without iterations (i.e., for more threads than elements, or for a
+   * dynamic schedule), and their arrays would keep values from the previous use.
+   *
+   * @param threadID The thread ID (not used).
+   * @param lb       The lower bound of the reset range.
+   * @param ub       The upper bound of the reset range.
    */
   @Override
   public void reset(int threadID, int lb, int ub) {
-    Arrays.fill(array[threadID], 0.0);
+    for (double[] threadArray : array) {
+      fill(threadArray, lb, ub + 1, 0.0);
+    }
   }
 
   /**
@@ -175,18 +187,16 @@ public class MultiDoubleArray implements AtomicDoubleArray {
       parallelTeam.execute(new ParallelRegion() {
         @Override
         public void run() throws Exception {
-          execute(0, threadCount - 1, new IntegerForLoop() {
+          execute(lb, ub, new IntegerForLoop() {
             @Override
             public void run(int first, int last) {
-              for (int i = first; i <= last; i++) {
-                reset(i, lb, ub);
-              }
+              reset(getThreadIndex(), first, last);
             }
           });
         }
       });
     } catch (Exception e) {
-      logger.log(Level.WARNING, "Exception resetting a MultiDoubleArray", e);
+      throw new RuntimeException(" Exception resetting a MultiDoubleArray", e);
     }
   }
 

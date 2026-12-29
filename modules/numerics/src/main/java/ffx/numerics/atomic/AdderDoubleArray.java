@@ -41,8 +41,6 @@ import edu.rit.pj.IntegerForLoop;
 import edu.rit.pj.ParallelRegion;
 import edu.rit.pj.ParallelTeam;
 import java.util.concurrent.atomic.DoubleAdder;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * AdderDoubleArray implements the AtomicDoubleArray interface using an array of <code>
@@ -52,8 +50,6 @@ import java.util.logging.Logger;
  * @since 1.0
  */
 public class AdderDoubleArray implements AtomicDoubleArray {
-
-  private static final Logger logger = Logger.getLogger(AdderDoubleArray.class.getName());
 
   /**
    * The zero value used for resetting the array.
@@ -165,7 +161,7 @@ public class AdderDoubleArray implements AtomicDoubleArray {
             }
           });
     } catch (Exception e) {
-      logger.log(Level.WARNING, "Exception resetting an AdderDoubleArray", e);
+      throw new RuntimeException(" Exception resetting an AdderDoubleArray", e);
     }
   }
 

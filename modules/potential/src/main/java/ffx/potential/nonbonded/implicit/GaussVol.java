@@ -38,6 +38,7 @@
 package ffx.potential.nonbonded.implicit;
 
 import edu.rit.pj.IntegerForLoop;
+import edu.rit.pj.IntegerSchedule;
 import edu.rit.pj.ParallelRegion;
 import edu.rit.pj.ParallelTeam;
 import edu.rit.pj.reduction.SharedDouble;
@@ -409,7 +410,7 @@ public class GaussVol {
 
     if (parallelTeam == null || parallelTeam.getThreadCount() == 1) {
       // Execute in the current thread.
-      for (int i = 0; i < nAtoms - 1; i++) {
+      for (int i = 0; i < nAtoms; i++) {
         updateAtom(i);
       }
 
@@ -1454,6 +1455,10 @@ public class GaussVol {
 
   /**
    * Use instances of the GaussianOverlapTree to compute the GaussVol volume in parallel.
+   * <p>
+   * Each thread builds a tree that only holds the overlaps of the slots assigned to it by the
+   * ComputeTreeLoop. The ComputeVolumeLoop and RescanTreeLoop must then be given the same slots,
+   * which requires a fixed schedule for all three loops.
    */
   private class GaussVolRegion extends ParallelRegion {
 
@@ -1533,6 +1538,11 @@ public class GaussVol {
           updateAtom(i);
         }
       }
+
+      @Override
+      public IntegerSchedule schedule() {
+        return IntegerSchedule.fixed();
+      }
     }
 
     /**
@@ -1547,6 +1557,11 @@ public class GaussVol {
         for (int slot = first; slot <= last; slot++) {
           localTree[threadIndex].computeAndAddChildrenR(slot);
         }
+      }
+
+      @Override
+      public IntegerSchedule schedule() {
+        return IntegerSchedule.fixed();
       }
 
       @Override
@@ -1594,6 +1609,11 @@ public class GaussVol {
           energy.addAndGet(energy1i[0]);
         }
       }
+
+      @Override
+      public IntegerSchedule schedule() {
+        return IntegerSchedule.fixed();
+      }
     }
 
     /**
@@ -1608,6 +1628,11 @@ public class GaussVol {
         for (int slot = first; slot <= last; slot++) {
           localTree[threadIndex].rescanR(slot);
         }
+      }
+
+      @Override
+      public IntegerSchedule schedule() {
+        return IntegerSchedule.fixed();
       }
 
       @Override
@@ -1635,6 +1660,11 @@ public class GaussVol {
             gradV.set(0, i, gradV.get(i) / volumes[i]);
           }
         }
+      }
+
+      @Override
+      public IntegerSchedule schedule() {
+        return IntegerSchedule.fixed();
       }
 
       @Override

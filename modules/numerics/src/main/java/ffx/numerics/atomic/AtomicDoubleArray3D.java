@@ -371,7 +371,7 @@ public class AtomicDoubleArray3D {
    */
   public String toString() {
     StringBuilder sb = new StringBuilder();
-    for (int i = 0; i < atomicDoubleArray.length; i++) {
+    for (int i = 0; i < atomicDoubleArray[0].size(); i++) {
       sb.append(toString(i)).append("\n");
     }
     return sb.toString();
@@ -434,7 +434,7 @@ public class AtomicDoubleArray3D {
     @Override
     public void start() {
       int nThreads = getThreadCount();
-      if (integerForLoop3D == null) {
+      if (integerForLoop3D == null || integerForLoop3D.length < nThreads) {
         integerForLoop3D = new IntegerForLoop3D[nThreads];
       }
     }
