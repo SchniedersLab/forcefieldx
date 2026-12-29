@@ -50,6 +50,7 @@ import static ffx.numerics.integrate.Integration.rightTrapInput;
 import static org.junit.Assert.assertEquals;
 
 import ffx.utilities.FFXTest;
+import java.util.Arrays;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -72,8 +73,8 @@ public class IntegrationTest extends FFXTest {
 
     /*
      *  Calculate the integrals using the left hand trapezoidal, Simpson's,
-     * and Boole's methods using data generated with the bounds 1 and 201
-     * with an interval of .1. The second four are the right handed integrals
+     * and Boole's methods using data generated with the bounds 0 and 1
+     * with an interval of .005. The second four are the right handed integrals
      * in the same order.
      */
     double[] calculatedIntegral = new double[8];
@@ -101,6 +102,15 @@ public class IntegrationTest extends FFXTest {
     }
   }
 
+  /** The rectangular methods must use their input, which is f(x) = 1. One half-width bin is left out. */
+  @Test
+  public void rectangularTest() {
+    double[] ones = new double[202];
+    Arrays.fill(ones, 1.0);
+    assertEquals(0.9975, leftRectangularMethod(ones), 1.0e-12);
+    assertEquals(0.9975, rightRectangularMethod(ones), 1.0e-12);
+  }
+
   /** Initializes the array before testing. */
   @Before
   public void setUp() {
@@ -109,9 +119,10 @@ public class IntegrationTest extends FFXTest {
 
     /*The answers are in the order of the trapezoidal integral first, the
     Simpson's second, Boole's third, and rectangular method last. The
-    integrals are calculated with the bounds 1 and 201 with an interval of
-    .1. The first four are using left hand integrals and the second four
-    use right hand integrals.
+    integrals are calculated with the bounds 0 and 1 with an interval of
+    .005. The first four are using left hand integrals and the second four
+    use right hand integrals. The left hand integrals do not include the last
+    half-width bin, and the right hand integrals do not include the first one.
     */
     knownIntegral[0] = 2.9684353512887753;
     knownIntegral[1] = 2.9687126459508564;
@@ -121,6 +132,6 @@ public class IntegrationTest extends FFXTest {
     knownIntegral[4] = 3.0006927996084642;
     knownIntegral[5] = 3.000977174918476;
     knownIntegral[6] = 3.000977149598709;
-    knownIntegral[7] = 2.968898509509485;
+    knownIntegral[7] = 3.03248708970744;
   }
 }

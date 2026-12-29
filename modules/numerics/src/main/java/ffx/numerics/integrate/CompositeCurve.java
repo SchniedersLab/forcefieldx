@@ -163,10 +163,11 @@ public class CompositeCurve extends FunctionDataCurve {
                 "Composite curve with %d points from lower bound %9.3g and upper bound %9.3g",
                 points.length, lb, ub));
     if (halfWidthEnd) {
-      sb.append(" and half-width start/end bins.\nComponent curves:\n");
+      sb.append(" and half-width start/end bins");
     }
+    sb.append(".\nComponent curves:");
     for (FunctionDataCurve curve : curves) {
-      sb.append(curve.toString());
+      sb.append("\n").append(curve.toString());
     }
     return sb.toString();
   }

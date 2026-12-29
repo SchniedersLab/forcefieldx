@@ -37,7 +37,7 @@
 // ******************************************************************************
 package ffx.numerics.integrate;
 
-import static ffx.numerics.integrate.FunctionDataCurve.approxEquals;
+import static ffx.numerics.integrate.FunctionDataCurve.checkX;
 import static java.lang.String.format;
 import static java.lang.System.arraycopy;
 
@@ -69,6 +69,8 @@ public class DoublesDataSet implements DataSet {
    *
    * @param x Points where f(x) is known
    * @param fX Values/estimates of f(x)
+   * @throws IllegalArgumentException if the points are not evenly spaced, or if the number of values
+   *     differs from the number of points
    */
   public DoublesDataSet(double[] x, double[] fX) {
     this(x, fX, false);
@@ -81,10 +83,15 @@ public class DoublesDataSet implements DataSet {
    * @param x Points where f(x) is known
    * @param fX Values/estimates of f(x)
    * @param halvedEnds Whether the first and last bins are half-width (such as OST)
+   * @throws IllegalArgumentException if the points are not evenly spaced, or if the number of values
+   *     differs from the number of points
    */
   public DoublesDataSet(double[] x, double[] fX, boolean halvedEnds) {
     nX = x.length;
-    assert nX == fX.length;
+    if (nX != fX.length) {
+      throw new IllegalArgumentException(format("There are %d points, but %d values", nX, fX.length));
+    }
+    checkX(x, halvedEnds);
 
     this.x = new double[nX];
     arraycopy(x, 0, this.x, 0, nX);
@@ -94,11 +101,9 @@ public class DoublesDataSet implements DataSet {
 
     lb = x[0];
     ub = x[nX - 1];
-    // sep = ((ub - lb) / ((double) nX));
     halfWidthEnd = halvedEnds;
     double sepDist = ub - lb;
     sep = halfWidthEnd ? (sepDist / ((double) nX - 2)) : (sepDist / ((double) nX - 1));
-    assertXIntegrity(this.x);
   }
 
   /**
@@ -106,6 +111,7 @@ public class DoublesDataSet implements DataSet {
    * wave as data from an "unknown" function. Used primarily for testing purposes.
    *
    * @param set DataSet to cast
+   * @throws IllegalArgumentException if the points are not evenly spaced
    */
   public DoublesDataSet(DataSet set) {
     nX = set.numPoints();
@@ -120,8 +126,7 @@ public class DoublesDataSet implements DataSet {
     ub = x[nX - 1];
     this.halfWidthEnd = set.halfWidthEnds();
     sep = set.binWidth();
-    // Possibly add assertion for separation distance
-    assertXIntegrity(x);
+    checkX(x, halfWidthEnd);
   }
 
   /** {@inheritDoc} */
@@ -189,32 +194,5 @@ public class DoublesDataSet implements DataSet {
   @Override
   public double upperBound() {
     return ub;
-  }
-
-  /**
-   * Used to check that the passed-in x array is composed of equally-spaced points from lb to ub.
-   *
-   * @param x The array to check.
-   */
-  private void assertXIntegrity(double[] x) {
-    assert ub > lb;
-    if (halfWidthEnd) {
-      assert x.length == nX;
-      assert lb == x[0];
-      assert ub == x[nX - 1];
-
-      assert approxEquals(x[1], lb + 0.5 * sep);
-      assert approxEquals(x[nX - 2], (ub - 0.5 * sep));
-
-      for (int i = 2; i < (nX - 2); i++) {
-        double target = lb + 0.5 * sep;
-        target += ((i - 1) * sep);
-        assert approxEquals(x[i], target);
-      }
-    } else {
-      for (int i = 0; i < x.length; i++) {
-        assert approxEquals(x[i], x[0] + i * sep);
-      }
-    }
   }
 }

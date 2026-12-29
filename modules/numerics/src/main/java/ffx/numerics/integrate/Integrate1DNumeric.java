@@ -59,11 +59,15 @@ public class Integrate1DNumeric {
 
   private static final Logger logger = Logger.getLogger(Integrate1DNumeric.class.getName());
   /**
-   * Constant for used for Simpson's rule.
+   * Constant used for Simpson's rule.
    */
   private static final double ONE_THIRD = (1.0 / 3.0);
   /**
-   * Constant for used for Boole's rule.
+   * Constant used for Simpson's 3/8 rule.
+   */
+  private static final double THREE_EIGHTHS = (3.0 / 8.0);
+  /**
+   * Constant used for Boole's rule.
    */
   private static final double BOOLE_FACTOR = (2.0 / 45.0);
 
@@ -213,17 +217,21 @@ public class Integrate1DNumeric {
   }
 
   /**
-   * Generates a set of points along x.
+   * Generates a set of evenly spaced points along x.
    *
    * @param lb            Beginning value, inclusive
    * @param ub            Ending value, inclusive
-   * @param nPoints       Total number of points
+   * @param nPoints       Total number of points (at least 2, or 3 if the ends have 1/2 regular separation)
    * @param halfWidthEnds If ends should have 1/2 regular separation
    * @return an array of double values.
+   * @throws IllegalArgumentException if ub is not greater than lb, or if there are too few points
    */
   public static double[] generateXPoints(double lb, double ub, int nPoints, boolean halfWidthEnds) {
     if (lb >= ub) {
       throw new IllegalArgumentException("ub must be greater than lb");
+    }
+    if (nPoints < (halfWidthEnds ? 3 : 2)) {
+      throw new IllegalArgumentException(format("%d points are not enough", nPoints));
     }
     double[] points = new double[nPoints];
     int sepDivisor = halfWidthEnds ? nPoints - 2 : nPoints - 1;
@@ -236,9 +244,11 @@ public class Integrate1DNumeric {
         points[i] = lb + ((double) i) * sep - 0.5 * sep;
       }
     } else {
-      for (int i = 0; i < nPoints; i++) {
+      for (int i = 0; i < nPoints - 1; i++) {
         points[i] = lb + ((double) i) * sep;
       }
+      // Avoid round-off for the last point.
+      points[nPoints - 1] = ub;
     }
     return points;
   }
@@ -252,6 +262,9 @@ public class Integrate1DNumeric {
    * from N to N+2, minus the prior trapezoid (N+1). N+3 is 4-point integration from N to N+3, minus
    * the N to N+2 parabola. N+4 is the full Boole's Rule from N to N+4, minus the N to N+3 4-point
    * integral.
+   *
+   * <p>The first point (or the last one for integration from the right) does not have a prior point. It
+   * is assigned a rectangle, which is then subtracted from the contribution of the next point.
    *
    * @param data    Data to integrate
    * @param side    Side to integrate from
@@ -274,7 +287,9 @@ public class Integrate1DNumeric {
 
     switch (side) {
       case RIGHT -> {
-        values[ub] = width * fX[ub]; // Begin with rectangle.
+        if (ub > lb) {
+          values[ub] = width * fX[ub]; // Begin with rectangle.
+        }
         /*
           For each bin, its contribution to this sub-window's value is the integral from (start to
           bin) minus the integral from (start to prior bin).
@@ -300,10 +315,12 @@ public class Integrate1DNumeric {
             values[numPoints - 1] = (0.25 * width * fX[numPoints - 1]);
           }
         }
-      } // LEFT
+      }
       case LEFT -> {
         int shift = halfWide ? 1 : 0;
-        values[lb] = width * fX[lb]; // Begin with rectangle.
+        if (ub > lb) {
+          values[lb] = width * fX[lb]; // Begin with rectangle.
+        }
 
         /*
           For each bin, its contribution to this sub-window's value is the integral from (start to
@@ -399,7 +416,7 @@ public class Integrate1DNumeric {
     double area = 0;
     double width = data.binWidth();
     double[] points = data.getAllFxPoints();
-    assert ub > lb;
+    assert ub >= lb;
     assert ub < points.length;
 
     switch (side) {
@@ -467,7 +484,7 @@ public class Integrate1DNumeric {
 
   /**
    * Numerically integrates a data set, in bounds lb-ub inclusive, using rectangular integration. Not
-   * recommended; preferably use at least trapezoidal integration. Also, prefer parallelized versions
+   * recommended; preferably use at least trapezoidal integration. Also, avoid parallelized versions
    * unless necessary.
    *
    * @param data Data set to integrate
@@ -479,7 +496,7 @@ public class Integrate1DNumeric {
   public static double rectangularParallel(DataSet data, IntegrationSide side, int lb, int ub) {
     double width = data.binWidth();
     double[] points = data.getAllFxPoints();
-    assert ub > lb;
+    assert ub >= lb;
     assert ub < points.length;
 
     if (side == IntegrationSide.RIGHT) {
@@ -554,7 +571,7 @@ public class Integrate1DNumeric {
   }
 
   /**
-   * Numerically integrates a data set using Boole's rule. The sequential version is preferred unless
+   * Numerically integrates a data set using Simpson's rule. The sequential version is preferred unless
    * necessary.
    *
    * @param data Data set to integrate
@@ -652,6 +669,10 @@ public class Integrate1DNumeric {
    * @return Area of integral
    */
   public static double trapezoidal(DataSet data, IntegrationSide side, int lb, int ub) {
+    if (lb == ub) {
+      // There is nothing to integrate, e.g., for three points with half-width ends.
+      return 0.0;
+    }
     double width = data.binWidth();
     double[] points = data.getAllFxPoints();
 
@@ -714,6 +735,10 @@ public class Integrate1DNumeric {
    * @return Area of integral
    */
   public static double trapezoidalParallel(DataSet data, IntegrationSide side, int lb, int ub) {
+    if (lb == ub) {
+      // There is nothing to integrate, e.g., for three points with half-width ends.
+      return 0.0;
+    }
     double width = data.binWidth();
     double[] points = data.getAllFxPoints();
 
@@ -726,11 +751,24 @@ public class Integrate1DNumeric {
   }
 
   /**
+   * Integrates four points using Simpson's 3/8 rule, which is exact for a cubic polynomial.
+   *
+   * @param data Data set to integrate
+   * @param lb   Index of the first point
+   * @return Area of integral
+   */
+  private static double simpsonsThreeEighths(DataSet data, int lb) {
+    double area = data.getFxPoint(lb) + 3.0 * (data.getFxPoint(lb + 1) + data.getFxPoint(lb + 2))
+        + data.getFxPoint(lb + 3);
+    return THREE_EIGHTHS * area * data.binWidth();
+  }
+
+  /**
    * Integrates the remaining points after higher-order integration rules cannot evenly fit over the
    * remaining data. For example, Boole's rule requires 5 points; if a data set has 7 points, it will
-   * integrate the first 5, but not handle the remaining 2; this method will, apply the highest-order
+   * integrate the first 5, but not handle the remaining 2; this method will apply the highest-order
    * integration rule that the remaining points (including the last one used previously) permit. In
-   * that case, it would be Simpson's rule.
+   * that case, it would be Simpson's rule. For 8 points, it would be Simpson's 3/8 rule.
    *
    * @param data Finish numerical integration on
    * @param side Integration side
@@ -741,14 +779,14 @@ public class Integrate1DNumeric {
    */
   private static double finishIntegration(
       DataSet data, IntegrationSide side, int lb, int ub, IntegrationType type) {
-    int totPoints = (ub - lb);
+    int totBins = (ub - lb);
 
     int perBin = type.pointsNeeded();
     int increment = perBin - 1;
     increment = Math.max(1, increment); // Needed for rectangular integration
 
-    int nBins = totPoints / increment;
-    int remainder = totPoints % increment;
+    int nBins = totBins / increment;
+    int remainder = totBins % increment;
 
     IntegrateWindow intMode = switch (type) {
       case BOOLE -> Integrate1DNumeric::booles;
@@ -782,8 +820,10 @@ public class Integrate1DNumeric {
         area += trapezoidal(data, side, lb, ub);
         break;
       case 2:
-      case 3:
         area += simpsons(data, side, lb, ub);
+        break;
+      case 3:
+        area += simpsonsThreeEighths(data, lb);
         break;
       case 4:
       default:

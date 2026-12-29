@@ -43,7 +43,7 @@ import static org.apache.commons.math3.util.FastMath.cos;
 import static org.apache.commons.math3.util.FastMath.sin;
 
 /**
- * A SinWave describes points along a sine wave of f(x) = a*sin(jx).
+ * A SinWave describes points along a sine wave of f(x) = a*sin(nx).
  *
  * @author Jacob M. Litman
  */
@@ -111,6 +111,10 @@ public class SinWave extends FunctionDataCurve {
    */
   @Override
   public double integralAt(double x) {
+    if (n == 0.0) {
+      // The function is zero.
+      return 0.0;
+    }
     return -1 * a * nInverse * cos(n * x);
   }
 

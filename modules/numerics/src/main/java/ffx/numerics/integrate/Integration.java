@@ -44,8 +44,16 @@ import static org.apache.commons.math3.util.FastMath.cos;
 import static org.apache.commons.math3.util.FastMath.sin;
 
 /**
- * This program integrates using three methods: the trapezoidal method, Simpson's Three Point
- * Integration, and Boole's Five Point Integration
+ * This program integrates using four methods: the rectangular method, the trapezoidal method, Simpson's
+ * Three Point Integration, and Boole's Five Point Integration.
+ * <p>
+ * The input is 202 values of a function at fixed points between 0 and 1. The points are separated by
+ * 0.005, except for the first and last bins, which have half of this width. The rectangular and
+ * trapezoidal methods from the left do not include the last half-width bin, and those from the right do
+ * not include the first one. The same is true for Simpson's and Boole's methods after the result of
+ * <code>halfBinComposite</code> has been added.
+ * <p>
+ * Use {@link Integrate1DNumeric} for other points, or to integrate all bins.
  *
  * @author Claire O'Connell
  */
@@ -182,10 +190,9 @@ public class Integration {
    */
   public static double leftRectangularMethod(double[] inputData) {
     int n = inputData.length;
-    double[] y = generateTestData_v1();
     double rectangularIntegral = 0;
     for (int a = 0; a < n - 2; a++) {
-      double area = (x[a + 1] - x[a]) * y[a];
+      double area = (x[a + 1] - x[a]) * inputData[a];
       rectangularIntegral += area;
     }
     return rectangularIntegral;
@@ -327,9 +334,8 @@ public class Integration {
   public static double rightRectangularMethod(double[] inputData) {
     int n = inputData.length;
     double rectangularIntegral = 0;
-    double[] y = generateTestData_v1();
     for (int a = 1; a < n - 1; a++) {
-      double area = (x[a + 1] - x[a]) * y[a];
+      double area = (x[a + 1] - x[a]) * inputData[a + 1];
       rectangularIntegral += area;
     }
     return rectangularIntegral;

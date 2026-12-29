@@ -66,7 +66,7 @@ public class PolynomialCurve extends FunctionDataCurve {
    * a3x^3 + ... + anx^n.
    *
    * @param x an array of double values.
-   * @param halfWidthEnds Specifies that first and last bins are half-width.l
+   * @param halfWidthEnds Specifies that first and last bins are half-width.
    * @param coefficients Lowest-order coefficients first
    */
   public PolynomialCurve(double[] x, boolean halfWidthEnds, double[] coefficients) {
@@ -110,7 +110,7 @@ public class PolynomialCurve extends FunctionDataCurve {
   @Override
   public String toString() {
     StringBuilder sb = new StringBuilder("Polynomial curve of degree ");
-    sb.append(coefficients.length)
+    sb.append(coefficients.length - 1)
         .append(
             format(
                 " with %d points from lower bound %9.3g and upper bound %9.3g",

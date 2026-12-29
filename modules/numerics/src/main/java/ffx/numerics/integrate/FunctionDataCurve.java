@@ -51,6 +51,9 @@ import static org.apache.commons.math3.util.FastMath.ulp;
  */
 public abstract class FunctionDataCurve implements DataSet {
 
+  /** Points can differ from even spacing by this fraction of their separation. */
+  private static final double RELATIVE_SPACING_TOLERANCE = 1.0e-6;
+
   /** Lower bound. */
   protected double lb;
   /** Upper bound. */
@@ -164,10 +167,11 @@ public abstract class FunctionDataCurve implements DataSet {
   }
 
   /**
-   * Analytical integral at a point.
+   * Analytical antiderivative at a point. The constant of integration is arbitrary, so only the
+   * difference between two points is meaningful.
    *
    * @param x Point
-   * @return Exact finite integral of 0 to this point
+   * @return Antiderivative at this point
    */
   public abstract double integralAt(double x);
 
@@ -206,27 +210,38 @@ public abstract class FunctionDataCurve implements DataSet {
 
   /**
    * Used to check that x array is composed of equally-spaced points from lb to ub.
+   *
+   * @throws IllegalArgumentException if it is not
    */
   protected final void assertXIntegrity() {
-    assert ub > lb;
-    int nX = numPoints();
-    double sep = binWidth();
-    if (halfWidthEnd) {
-      assert x.length == nX;
-      assert lb == x[0];
-      assert ub == x[nX - 1];
+    checkX(x, halfWidthEnd);
+  }
 
-      assert approxEquals(x[1], lb + 0.5 * sep);
-      assert approxEquals(x[nX - 2], (ub - 0.5 * sep));
-
-      for (int i = 2; i < (nX - 2); i++) {
-        double target = lb + 0.5 * sep;
-        target += ((i - 1) * sep);
-        assert approxEquals(x[i], target);
-      }
-    } else {
-      for (int i = 0; i < x.length; i++) {
-        assert approxEquals(x[i], x[0] + i * sep);
+  /**
+   * Checks that points are in increasing order and equally spaced, because all integration rules
+   * depend on this.
+   *
+   * @param x             The points to check.
+   * @param halfWidthEnds If the first and last bins have 1/2 regular separation.
+   * @throws IllegalArgumentException if the points are not equally spaced, or if there are too few
+   */
+  static void checkX(double[] x, boolean halfWidthEnds) {
+    int nX = x.length;
+    if (nX < (halfWidthEnds ? 3 : 2)) {
+      throw new IllegalArgumentException(format("%d points are not enough", nX));
+    }
+    double lb = x[0];
+    double ub = x[nX - 1];
+    if (!(ub > lb)) {
+      throw new IllegalArgumentException(format("The last point %g is not greater than the first %g", ub, lb));
+    }
+    double sep = (ub - lb) / (halfWidthEnds ? nX - 2 : nX - 1);
+    double tolerance = RELATIVE_SPACING_TOLERANCE * sep + 10.0 * ulp(max(abs(lb), abs(ub)));
+    for (int i = 1; i < nX - 1; i++) {
+      double target = lb + (halfWidthEnds ? i - 0.5 : i) * sep;
+      if (!(abs(x[i] - target) <= tolerance)) {
+        throw new IllegalArgumentException(
+            format("The points are not evenly spaced: point %d is %g rather than %g", i, x[i], target));
       }
     }
   }
