@@ -40,8 +40,8 @@ package ffx.numerics.optimization;
 import ffx.numerics.optimization.LineSearch.LineSearchResult;
 
 /**
- * This interface allows the optimizer to notify registered instances of successful steps. Currently
- * only one listener is supported.
+ * This interface allows the optimizer to notify registered instances of each step. Currently only one
+ * listener is supported.
  *
  * @author Michael J. Schnieders
  * @since 1.0

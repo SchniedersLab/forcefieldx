@@ -47,6 +47,7 @@ import static ffx.numerics.optimization.LBFGS.DEFAULT_STEPMAX;
 import static ffx.numerics.optimization.LBFGS.DEFAULT_STEPMIN;
 import static ffx.numerics.optimization.LBFGS.aV1PlusV2;
 import static ffx.numerics.optimization.LBFGS.v1DotV2;
+import static java.lang.Double.isFinite;
 import static java.lang.System.arraycopy;
 import static org.apache.commons.math3.util.FastMath.abs;
 import static org.apache.commons.math3.util.FastMath.acos;
@@ -97,6 +98,12 @@ public class LineSearch {
   private static final double RESTART_STEP_SCALE = 10.0;
 
   /**
+   * Maximum number of extrapolation steps, which is only reached if the function does not have a
+   * minimum along the search direction.
+   */
+  private static final int MAX_EXTRAPOLATIONS = 100;
+
+  /**
    * Number of parameters to optimize.
    */
   private final int n;
@@ -107,7 +114,8 @@ public class LineSearch {
   private final double[] s;
 
   /**
-   * Storage for a copy of the parameters.
+   * Storage for a copy of the parameters at the best point where the search (re)started. The function
+   * value is f0, and the projected gradient is sg0.
    */
   private final double[] x0;
 
@@ -147,8 +155,13 @@ public class LineSearch {
   private int interpolation;
 
   /**
+   * Counter for the number of extrapolation steps.
+   */
+  private int extrapolation;
+
+  /**
    * Function values at different points:
-   * f0: Initial function value
+   * f0: Function value where the search (re)started
    * fA: Function value at previous point
    * fB: Function value at current point
    * fC: Function value at interpolated point
@@ -157,7 +170,7 @@ public class LineSearch {
 
   /**
    * Dot products of search direction and gradient at different points:
-   * sg0: Initial dot product
+   * sg0: Dot product where the search (re)started
    * sgA: Dot product at previous point
    * sgB: Dot product at current point
    * sgC: Dot product at interpolated point
@@ -168,6 +181,16 @@ public class LineSearch {
    * True if a restart is allowed (set to true at the beginning of the algorithm).
    */
   private boolean restart;
+
+  /**
+   * True if the search was already restarted from the best point.
+   */
+  private boolean researched;
+
+  /**
+   * True if a point with a lower function value than the initial point has been found.
+   */
+  private boolean improved;
 
   /**
    * LineSearch constructor.
@@ -193,7 +216,12 @@ public class LineSearch {
    * the method returns after the initial step without performing the search.
    *
    * <p>The method modifies the input arrays x and g to contain the coordinates and gradient
-   * at the best point found along the search direction.
+   * at the best point found along the search direction. If there is no better point, then this is the
+   * initial point. An interpolated point is accepted if its projected gradient is small enough, so its
+   * function value can be higher than that of the initial point in rare cases.
+   *
+   * <p>Points where the function or its gradient is not finite are avoided. The function value and
+   * gradient at the initial point must be finite.
    *
    * @param n                   Number of variables in the optimization problem.
    * @param x                   Current variable values (modified to contain the best point found).
@@ -251,6 +279,8 @@ public class LineSearch {
     sgA = 0.0;
     sgB = 0.0;
     sgC = 0.0;
+    researched = false;
+    improved = false;
 
     // Zero out the status indicator.
     info[0] = null;
@@ -288,7 +318,7 @@ public class LineSearch {
     }
 
     // Set the initial step size based on previous function decrease or search vector length
-    if (sg0 != 0.0) {
+    if (sg0 != 0.0 && fMove != 0.0) {
       step = 2.0 * abs(fMove / sg0);
     } else {
       step = sNorm;
@@ -311,6 +341,7 @@ public class LineSearch {
   private double begin() {
     restart = true;
     interpolation = 0;
+    extrapolation = 0;
     fB = f0;
     sgB = sg0;
     return step();
@@ -335,6 +366,7 @@ public class LineSearch {
     // Store previous values and take a step
     fA = fB;
     sgA = sgB;
+    extrapolation++;
     aV1PlusV2(n, step, s, 0, 1, x, 0, 1);
 
     // Get new function and projected gradient following a step
@@ -342,12 +374,27 @@ public class LineSearch {
     fB = optimizationSystem.energyAndGradient(x, g);
     sgB = v1DotV2(n, s, 0, 1, g, 0, 1);
 
-    // Scale step size if initial gradient change is too large
-    if (abs(sgB / sgA) >= DEFAULT_SLOPEMAX && restart) {
+    // Scale step size if initial gradient change is too large, or if the function is not defined
+    boolean finite = isFinite(fB) && isFinite(sgB);
+    if (restart && step >= DEFAULT_STEPMIN && (!finite || abs(sgB / sgA) >= DEFAULT_SLOPEMAX)) {
       arraycopy(x0, 0, x, 0, n);
       step /= STEP_SCALE_FACTOR;
       info[0] = LineSearchResult.ScaleStep;
-      begin();
+      return begin();
+    }
+
+    // Return to the previous point if the function is not defined
+    if (!finite) {
+      if (restart) {
+        // Even the smallest step failed
+        arraycopy(x0, 0, x, 0, n);
+        info[0] = improved ? LineSearchResult.BadIntpln : LineSearchResult.IntplnErr;
+      } else {
+        // The previous point is better than the initial point
+        aV1PlusV2(n, -step, s, 0, 1, x, 0, 1);
+        info[0] = LineSearchResult.ScaleStep;
+      }
+      return evaluate();
     }
     restart = false;
 
@@ -364,6 +411,14 @@ public class LineSearch {
     // Interpolate if gradient changes sign or function increases
     if (sgB * sgA < 0.0 || fB > fA) {
       return cubic();
+    }
+
+    // Give up if the function continues to decrease without a change of its slope
+    if (extrapolation >= MAX_EXTRAPOLATIONS) {
+      info[0] = (fB < f0 || improved) ? LineSearchResult.Success : LineSearchResult.IntplnErr;
+      f0 = fB;
+      sg0 = sgB;
+      return f0;
     }
 
     // Continue extrapolation with adjusted step size
@@ -393,7 +448,7 @@ public class LineSearch {
    *
    * <p>The cubic interpolation uses both function values and gradients at the bracketing
    * points to estimate the location of the minimum. If the interpolation fails or doesn't
-   * produce a better point, the method falls back to using the best point found so far.
+   * produce a better point, the search begins again from the best point found so far.
    *
    * @return The final function value after completing the line search.
    */
@@ -404,12 +459,9 @@ public class LineSearch {
     double sss = 3.0 * (fB - fA) / step - sgA - sgB;
     double ttt = sss * sss - sgA * sgB;
 
-    // Check if cubic interpolation is possible (discriminant must be non-negative)
-    if (ttt < 0.0) {
-      info[0] = LineSearchResult.IntplnErr;
-      f0 = fB;
-      sg0 = sgB;
-      return f0;
+    // Cubic interpolation is not possible if the discriminant is negative
+    if (!(ttt >= 0.0)) {
+      return restartFromBest(step, false);
     }
 
     // Calculate the cubic step size
@@ -417,11 +469,8 @@ public class LineSearch {
     double cube = step * (sgB + ttt + sss) / (sgB - sgA + 2.0 * ttt);
 
     // Check if the cubic step is valid (must be between 0 and step)
-    if (cube < 0 || cube > step) {
-      info[0] = LineSearchResult.IntplnErr;
-      f0 = fB;
-      sg0 = sgB;
-      return f0;
+    if (!(cube >= 0.0 && cube <= step)) {
+      return restartFromBest(step, false);
     }
 
     // Move to the interpolated point
@@ -432,7 +481,14 @@ public class LineSearch {
     fC = optimizationSystem.energyAndGradient(x, g);
     sgC = v1DotV2(n, s, 0, 1, g, 0, 1);
 
-    // Check if we've found a suitable point (small gradient)
+    // Return to the current point if the function is not defined
+    if (!isFinite(fC) || !isFinite(sgC)) {
+      aV1PlusV2(n, cube, s, 0, 1, x, 0, 1);
+      return restartFromBest(step, false);
+    }
+
+    // Check if we've found a suitable point (small gradient). Its function value is not tested, because
+    // the noise of a function that uses single precision may be larger than the change
     if (abs(sgC / sg0) <= DEFAULT_CAPPA) {
       if (info[0] == null) {
         info[0] = LineSearchResult.Success;
@@ -449,91 +505,93 @@ public class LineSearch {
 
       // Continue interpolation if step size is reasonable and we haven't exceeded max iterations
       if (cubstp >= DEFAULT_STEPMIN && interpolation < DEFAULT_INTMAX) {
-        if (sgA * sgB < 0.0) {
-          // If the current brackets have slopes of opposite sign,
-          // substitute the interpolated point for the bracket point
-          // with slope of same sign as the interpolated point
-          if (sgA * sgC < 0.0) {
-            fB = fC;
-            sgB = sgC;
-            step = step - cube;
-          } else {
-            fA = fC;
-            sgA = sgC;
-            step = cube;
-            aV1PlusV2(n, cube, s, 0, 1, x, 0, 1);
-          }
+        // Replace the far bracket if the interpolated point has a slope of the opposite sign or a
+        // higher function value than the near bracket; otherwise replace the near bracket
+        if (sgA * sgC < 0.0 || fA <= fC) {
+          fB = fC;
+          sgB = sgC;
+          step -= cube;
         } else {
-          // If current brackets have slopes of same sign, then replace
-          // the far bracket if the interpolated point has a slope of
-          // the opposite sign or a lower function value than the near bracket
-          if (sgA * sgC < 0.0 || fA <= fC) {
-            fB = fC;
-            sgB = sgC;
-            step -= cube;
-          } else {
-            fA = fC;
-            sgA = sgC;
-            step = cube;
-            aV1PlusV2(n, cube, s, 0, 1, x, 0, 1);
-          }
+          fA = fC;
+          sgA = sgC;
+          step = cube;
+          aV1PlusV2(n, cube, s, 0, 1, x, 0, 1);
         }
         return cubic();
       }
     }
 
-    // Interpolation has failed; reset to the best current point
-    double f1 = min(fA, min(fB, fC));
-    double sg1;
+    return restartFromBest(cube, true);
+  }
 
-    // Move to the best point
-    if (f1 == fA) {
-      sg1 = sgA;
-      aV1PlusV2(n, cube - step, s, 0, 1, x, 0, 1);
-    } else if (f1 == fB) {
-      sg1 = sgB;
-      aV1PlusV2(n, cube, s, 0, 1, x, 0, 1);
-    } else {
-      sg1 = sgC;
+  /**
+   * Interpolation has failed, so move to the best point. The first time, the search begins again
+   * from there using a smaller step.
+   *
+   * @param cube         Distance from the interpolated point to the current point, or the size of the
+   *                     current step if there is no interpolated point.
+   * @param interpolated True if the coordinates are at the interpolated point, or false if they are at
+   *                     the current point.
+   * @return The final function value after completing the line search.
+   */
+  private double restartFromBest(double cube, boolean interpolated) {
+    double f1 = min(fA, fB);
+    if (interpolated) {
+      f1 = min(f1, fC);
     }
 
-    // If the best point is worse than the initial point, return to the initial point
     if (f1 > f0) {
-      functionEvaluations[0]++;
-      f0 = optimizationSystem.energyAndGradient(x, g);
-      sg0 = v1DotV2(n, s, 0, 1, g, 0, 1);
-      info[0] = LineSearchResult.IntplnErr;
-      return f0;
+      // All points are worse than the one where the search started, so return to it
+      arraycopy(x0, 0, x, 0, n);
+    } else {
+      // Move to the best point
+      double toCurrent = interpolated ? cube : 0.0;
+      if (f1 == fA) {
+        sg0 = sgA;
+        aV1PlusV2(n, toCurrent - step, s, 0, 1, x, 0, 1);
+      } else if (f1 == fB) {
+        sg0 = sgB;
+        aV1PlusV2(n, toCurrent, s, 0, 1, x, 0, 1);
+      } else {
+        sg0 = sgC;
+      }
+      improved |= f1 < f0;
+      f0 = f1;
+      arraycopy(x, 0, x0, 0, n);
     }
 
-    // Update with the best point found
-    f0 = f1;
-    sg0 = sg1;
+    // If already restarted once, then return with the best point
+    if (researched) {
+      info[0] = improved ? LineSearchResult.BadIntpln : LineSearchResult.IntplnErr;
+      return evaluate();
+    }
+    researched = true;
+    info[0] = LineSearchResult.ReSearch;
 
     // If the gradient at the best point is positive, reverse the search direction
-    if (sg1 > 0.0) {
+    if (sg0 > 0.0) {
       for (int i = 0; i < n; i++) {
         s[i] *= -1.0;
       }
-      sg0 = -sg1;
+      sg0 = -sg0;
     }
 
     // Reduce the step size
     step = max(cube, step - cube) / RESTART_STEP_SCALE;
     step = max(step, DEFAULT_STEPMIN);
+    return begin();
+  }
 
-    // If already restarted once, then return with the best point
-    if (info[0] == LineSearchResult.ReSearch) {
-      functionEvaluations[0]++;
-      f0 = optimizationSystem.energyAndGradient(x, g);
-      sg0 = v1DotV2(n, s, 0, 1, g, 0, 1);
-      info[0] = LineSearchResult.BadIntpln;
-      return f0;
-    } else {
-      // Begin again
-      info[0] = LineSearchResult.ReSearch;
-      return begin();
-    }
+  /**
+   * Evaluate the function and gradient at the final point of a search.
+   *
+   * @return The function value.
+   */
+  private double evaluate() {
+    functionEvaluations[0]++;
+    f0 = optimizationSystem.energyAndGradient(x, g);
+    sg0 = v1DotV2(n, s, 0, 1, g, 0, 1);
+    return f0;
   }
 
   /**
@@ -547,8 +605,8 @@ public class LineSearch {
     /**
      * Successful line search.
      * <p>
-     * The algorithm found a point with sufficient decrease in function value
-     * and a small enough gradient projection along the search direction.
+     * The algorithm found a point with a small enough gradient projection along
+     * the search direction, which almost always has a lower function value.
      */
     Success,
 
@@ -565,16 +623,16 @@ public class LineSearch {
      * Step size was scaled down.
      * <p>
      * The initial step resulted in a gradient change that was too large
-     * (exceeding DEFAULT_SLOPEMAX), so the step size was reduced to ensure
-     * more stable convergence.
+     * (exceeding DEFAULT_SLOPEMAX), or in a function value or gradient that is
+     * not finite, so the step size was reduced to ensure more stable convergence.
      */
     ScaleStep,
 
     /**
      * Interpolation error occurred.
      * <p>
-     * An error occurred during cubic interpolation, such as a negative discriminant
-     * or an invalid step size. The algorithm falls back to using the best point found.
+     * No point with a lower function value was found, even after restarting the search.
+     * The coordinates are those of the initial point.
      */
     IntplnErr,
 
@@ -592,6 +650,7 @@ public class LineSearch {
      * <p>
      * Interpolation failed repeatedly, even after restarting the search. This
      * typically indicates a difficult optimization landscape or numerical issues.
+     * The coordinates are those of the best point found.
      */
     BadIntpln
   }

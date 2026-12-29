@@ -43,13 +43,11 @@ import ffx.numerics.optimization.LineSearch.LineSearchResult;
 import javax.annotation.Nullable;
 import java.util.logging.Logger;
 
-import static java.lang.Double.isInfinite;
-import static java.lang.Double.isNaN;
+import static java.lang.Double.isFinite;
 import static java.lang.Math.fma;
 import static java.lang.String.format;
 import static java.lang.System.arraycopy;
 import static java.util.Arrays.fill;
-import static org.apache.commons.math3.util.FastMath.abs;
 import static org.apache.commons.math3.util.FastMath.min;
 import static org.apache.commons.math3.util.FastMath.sqrt;
 
@@ -180,13 +178,14 @@ public class LBFGS {
    * @param potential     Implements the {@link ffx.numerics.Potential} interface to supply function
    *                      values and gradients. Cannot be null.
    * @param listener      Implements the {@link OptimizationListener} interface and will be notified
-   *                      after each successful step. Can be null, in which case progress will be logged
+   *                      after each step. Can be null, in which case progress will be logged
    *                      but no callbacks will be made.
    * @return status code:
    * <ul>
    *   <li>0 = success (convergence achieved)</li>
-   *   <li>1 = maximum iterations reached without convergence</li>
-   *   <li>-1 = optimization failed (e.g., line search failure, invalid inputs)</li>
+   *   <li>1 = maximum iterations reached without convergence, or terminated by the listener</li>
+   *   <li>-1 = optimization failed (e.g., line search failure, invalid inputs, or a function value or
+   *   gradient that is not finite)</li>
    * </ul>
    * @since 1.0
    */
@@ -240,22 +239,21 @@ public class LBFGS {
       fill(scaling, 1.0);
     }
 
-    // Initial search direction is the steepest decent direction.
+    // Coordinate and gradient changes for the previous steps.
     double[][] s = new double[mSave][n];
     double[][] y = new double[mSave][n];
-    if (mSave > 0) {
-      for (int i = 0; i < n; i++) {
-        s[0][i] = -g[i];
-      }
-    }
 
+    if (!isFinite(f)) {
+      logger.warning(format("The initial function value is %8.3f.", f));
+      return -1;
+    }
     double grms = 0.0;
     double gnorm = 0.0;
     for (int i = 0; i < n; i++) {
       double gi = g[i];
-      if (isNaN(gi) || isInfinite(gi)) {
+      if (!isFinite(gi)) {
         logger.warning(format("The gradient of variable %d is %8.3f.", i, gi));
-        return 1;
+        return -1;
       }
       double gis = gi * scaling[i];
       gnorm += gi * gi;
@@ -283,7 +281,6 @@ public class LBFGS {
     final double[] prevG = new double[n];
     final double[] r = new double[n];
     final double[] p = new double[n];
-    final double[] h0 = new double[n];
     final double[] q = new double[n];
     final double[] alpha = new double[mSave];
     final double[] rho = new double[mSave];
@@ -295,7 +292,9 @@ public class LBFGS {
     final int[] nFunctionEvals = {0};
     final double[] angle = {0.0};
     double df = 0.5 * DEFAULT_STEPMAX * gnorm;
-    int m = -1;
+    // The index where the next correction is stored, and the number of stored corrections.
+    int m = 0;
+    int stored = 0;
 
     while (true) {
       iterations++;
@@ -305,17 +304,10 @@ public class LBFGS {
       }
 
       if (mSave > 0) {
-        int muse = min(iterations - 1, mSave);
-        m++;
-        if (m > mSave - 1) {
-          m = 0;
-        }
-
-        // Estimate the Hessian Diagonal.
-        fill(h0, gamma);
+        // Apply the stored corrections to the gradient. The initial Hessian diagonal is 1 / gamma.
         arraycopy(g, 0, q, 0, n);
         int k = m;
-        for (int j = 0; j < muse; j++) {
+        for (int j = 0; j < stored; j++) {
           k--;
           if (k < 0) {
             k = mSave - 1;
@@ -325,9 +317,9 @@ public class LBFGS {
           aV1PlusV2(n, -alpha[k], y[k], 0, 1, q, 0, 1);
         }
         for (int i = 0; i < n; i++) {
-          r[i] = h0[i] * q[i];
+          r[i] = gamma * q[i];
         }
-        for (int j = 0; j < muse; j++) {
+        for (int j = 0; j < stored; j++) {
           double beta = v1DotV2(n, r, 0, 1, y[k], 0, 1);
           beta *= rho[k];
           aV1PlusV2(n, alpha[k] - beta, s[k], 0, 1, r, 0, 1);
@@ -341,8 +333,12 @@ public class LBFGS {
         for (int i = 0; i < n; i++) {
           p[i] = -r[i];
         }
-      } else {
-        // Steepest-decent
+      }
+
+      // Use steepest descent if requested, or if round-off led to a direction that is not downhill.
+      if (mSave == 0 || !(v1DotV2(n, p, 0, 1, g, 0, 1) < 0.0)) {
+        stored = 0;
+        gamma = 1.0;
         for (int i = 0; i < n; i++) {
           p[i] = -g[i];
         }
@@ -357,24 +353,40 @@ public class LBFGS {
       f = lineSearch.search(n, x, f, g, p, angle, df, info, nFunctionEvals, potential);
       evaluations += nFunctionEvals[0];
 
-      // Check for NaN or infinite gradient values after line search
-      for (int i = 0; i < n; i++) {
-        if (isNaN(g[i]) || isInfinite(g[i])) {
-          logger.warning(format("The gradient of variable %d is %8.3f after line search. Terminating optimization.", i, g[i]));
-          return -1;
-        }
+      // The line search avoids points where the function is not defined, so the potential has failed.
+      if (!isFinite(f) || !isFinite(v1DotV2(n, g, 0, 1, g, 0, 1))) {
+        logger.warning(format("The function value is %8.3f or its gradient is not finite after line search."
+            + " Terminating optimization at the previous coordinates.", f));
+        arraycopy(prevX, 0, x, 0, n);
+        arraycopy(prevG, 0, g, 0, n);
+        return -1;
       }
 
-      // Update variables based on the results of this iteration.
-      if (mSave > 0) {
-        for (int i = 0; i < n; i++) {
-          s[m][i] = x[i] - prevX[i];
-          y[m][i] = g[i] - prevG[i];
+      // Update the corrections based on the results of this iteration.
+      boolean moved = false;
+      double ys = 0.0;
+      double yy = 0.0;
+      for (int i = 0; i < n; i++) {
+        double dx = x[i] - prevX[i];
+        double dg = g[i] - prevG[i];
+        moved |= dx != 0.0;
+        ys = fma(dg, dx, ys);
+        yy = fma(dg, dg, yy);
+        if (mSave > 0) {
+          s[m][i] = dx;
+          y[m][i] = dg;
         }
-        double ys = v1DotV2(n, y[m], 0, 1, s[m], 0, 1);
-        double yy = v1DotV2(n, y[m], 0, 1, y[m], 0, 1);
-        gamma = abs(ys / yy);
+      }
+      if (!moved) {
+        // The line search did not find a better point, so try steepest descent next.
+        stored = 0;
+        gamma = 1.0;
+      } else if (mSave > 0 && ys > 0.0 && isFinite(1.0 / ys)) {
+        // Otherwise, the approximate Hessian would not be positive definite.
+        gamma = ys / yy;
         rho[m] = 1.0 / ys;
+        m = (m + 1) % mSave;
+        stored = min(stored + 1, mSave);
       }
 
       // Get the sizes of the moves made during this iteration.
@@ -391,7 +403,7 @@ public class LBFGS {
       grms = sqrt(grms) / rms;
 
       boolean done = false;
-      if (info[0] == LineSearchResult.BadIntpln || info[0] == LineSearchResult.IntplnErr) {
+      if (!moved || info[0] == LineSearchResult.BadIntpln || info[0] == LineSearchResult.IntplnErr) {
         nErrors++;
         if (nErrors >= maxErrors) {
           done = true;
@@ -448,8 +460,8 @@ public class LBFGS {
    *                  </code>.
    * @param mSave     The number of corrections used in the BFGS update. Values of <code>mSave</code>
    *                  less than 3 are not recommended; large values of <code>mSave</code> will result in excessive
-   *                  computing time. <code>3 &lt;= mSave &lt;= 7</code> is recommended. * Restriction:
-   *                  <code>mSave &gt; 0</code>.
+   *                  computing time. <code>3 &lt;= mSave &lt;= 7</code> is recommended. If <code>mSave</code>
+   *                  is 0, the method will use steepest descent.
    * @param x         On initial entry this must be set by the user to the values of the initial estimate
    *                  of the solution vector. On exit, it contains the values of the variables at the best point
    *                  found (usually a solution).
@@ -460,8 +472,8 @@ public class LBFGS {
    * @param potential Implements the {@link ffx.numerics.Potential} interface to supply function
    *                  values and gradients.
    * @param listener  Implements the {@link OptimizationListener} interface and will be notified
-   *                  after each successful step.
-   * @return status code (0 = success, -1 = failed)
+   *                  after each step.
+   * @return status code (0 = success, 1 = terminated by the listener, -1 = failed)
    * @since 1.0
    */
   public static int minimize(int n, int mSave, double[] x, double f, double[] g, double eps,
