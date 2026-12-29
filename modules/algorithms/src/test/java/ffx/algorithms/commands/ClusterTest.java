@@ -38,8 +38,12 @@
 package ffx.algorithms.commands;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import ffx.algorithms.misc.AlgorithmsTest;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import org.junit.Test;
 
 /**
@@ -79,6 +83,32 @@ public class ClusterTest extends AlgorithmsTest {
       algorithmsScript = cluster;
       assertEquals("Threshold " + thresholds[i], expected[i], cluster.getClusterList().size());
     }
+  }
+
+  /** With one trial, equal random seeds must give equal clusters for K-Means (0) and iterative (2). */
+  @Test
+  public void testRandomSeed() {
+    for (String algorithm : new String[] {"0", "2"}) {
+      Set<String> results = new HashSet<>();
+      for (int seed = 0; seed < 10; seed++) {
+        String result = clusterWithSeed(algorithm, seed);
+        assertEquals("Algorithm " + algorithm, result, clusterWithSeed(algorithm, seed));
+        results.add(result);
+      }
+      assertTrue("Algorithm " + algorithm, results.size() > 1);
+    }
+  }
+
+  private String clusterWithSeed(String algorithm, int seed) {
+    String[] args = {"-a", algorithm, "-k", "4", "--tol", "1.5", "-t", "1",
+        "--rs", Integer.toString(seed), getResourcePath("dist.txt")};
+    binding.setVariable("args", args);
+    Cluster cluster = new Cluster(binding).run();
+    algorithmsScript = cluster;
+    // Each conformation is described by its row of the distance matrix.
+    return cluster.getClusterList().stream()
+        .map(c -> c.getPoints().stream().map(p -> Arrays.toString(p.getPoint())).toList().toString())
+        .toList().toString();
   }
 
   @Test

@@ -51,12 +51,11 @@ import org.apache.commons.math3.random.RandomGenerator;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import static java.lang.String.format;
-import static org.apache.commons.math3.util.FastMath.floor;
-import static org.apache.commons.math3.util.FastMath.random;
 import static org.apache.commons.math3.util.FastMath.sqrt;
 
 /**
@@ -156,12 +155,14 @@ public class Clustering {
    * @param distMatrix Coordinate input serves as the data points.
    * @param trials     Number of iterations to perform clustering.
    * @param tolerance  RMSD cutoff to divide same values from different.
+   * @param seed       The seed for the random number generator; equal seeds give equal clusters.
    * @return The clusters.
    */
   public static List<CentroidCluster<Conformation>> iterativeClustering(List<double[]> distMatrix,
-                                                                        int trials, double tolerance) {
+                                                                        int trials, double tolerance, long seed) {
     // Square distance matrix size (dim x dim).
     int dim = distMatrix.size();
+    Random random = new Random(seed);
     ArrayList<CentroidCluster<Conformation>> bestClusters = new ArrayList<>();
     for (int i = 0; i < trials; i++) {
 
@@ -171,16 +172,16 @@ public class Clustering {
       }
       List<CentroidCluster<Conformation>> clusters = new ArrayList<>();
       while (!remaining.isEmpty()) {
-        // Any of the remaining conformations can be the seed of the next cluster.
-        int seed = (int) floor(random() * remaining.size());
-        int index = remaining.get(seed);
+        // Any of the remaining conformations can start the next cluster.
+        int start = random.nextInt(remaining.size());
+        int index = remaining.get(start);
         CentroidCluster<Conformation> cluster = new CentroidCluster<>(
             new Conformation(distMatrix.get(index), index));
         double[] row = distMatrix.get(index);
         // Check that the input data is complete.
         if (log.isLoggable(Level.FINER)) {
           log.finer(format(" Remaining clusters: %3d of %3d", remaining.size(), dim));
-          log.finer(format("  Row: %3d (seed %3d) has %3d entries.", index + 1, seed, row.length));
+          log.finer(format("  Row: %3d (start %3d) has %3d entries.", index + 1, start, row.length));
         }
         if (row.length != dim) {
           log.severe(
@@ -188,7 +189,7 @@ public class Clustering {
                   row.length));
         }
         for (int j = 0; j < dim; j++) {
-          // The seed is always part of its cluster, even if the tolerance is zero.
+          // This conformation is always part of its cluster, even if the tolerance is zero.
           if ((j == index || row[j] < tolerance) && remaining.contains(j)) {
             cluster.addPoint(new Conformation(distMatrix.get(j), j));
             if (!remaining.remove((Integer) j)) {

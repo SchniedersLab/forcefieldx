@@ -116,10 +116,10 @@ public class Cluster extends AlgorithmsCommand {
   private int maxClusters;
 
   /**
-   * --rs or --randomSeed Set the random seed for deterministic clustering.
+   * --rs or --randomSeed Set the random seed for deterministic K-Means or iterative clustering.
    */
   @Option(names = {"--rs", "--randomSeed"}, paramLabel = "-1", defaultValue = "-1",
-      description = "Set the random seed for deterministic clustering (-1 uses the current time).")
+      description = "Set the random seed for deterministic K-Means or iterative clustering (-1 uses the current time).")
   private long randomSeed;
 
   /**
@@ -222,6 +222,11 @@ public class Cluster extends AlgorithmsCommand {
       return this;
     }
 
+    // Hierarchical clustering does not use random numbers.
+    if (randomSeed == -1) {
+      randomSeed = System.nanoTime();
+    }
+
     // Either use Multi-K-Means++, iterative, or Hierarchical agglomerative clustering.
     switch (algorithm) {
       case 1:
@@ -233,7 +238,9 @@ public class Cluster extends AlgorithmsCommand {
       case 2:
         // Iterative Clustering (produced by researchers at Takeda)
         logger.info(" Performing Iterative Clustering");
-        clusterList = iterativeClustering(distMatrix, trials, tolerance);
+        logger.info(format("  Random seed:        %d", randomSeed));
+        logger.info(format("  Number of trials:   %d\n", trials));
+        clusterList = iterativeClustering(distMatrix, trials, tolerance, randomSeed);
         break;
       default:
         // K-Means++ and Multi K-Means++.
@@ -248,11 +255,7 @@ public class Cluster extends AlgorithmsCommand {
         logger.info(format("  Number of clusters: %d", maxClusters));
 
         // Array representing indices of structures that represent their cluster.
-        if (randomSeed == -1) {
-          randomSeed = System.nanoTime();
-        } else {
-          logger.info(format("  Random seed:        %d", randomSeed));
-        }
+        logger.info(format("  Random seed:        %d", randomSeed));
         logger.info(format("  Number of trials:   %d\n", trials));
         clusterList = kMeansClustering(distMatrix, maxClusters, trials, randomSeed);
     }

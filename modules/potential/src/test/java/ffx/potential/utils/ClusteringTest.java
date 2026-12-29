@@ -44,8 +44,10 @@ import static org.junit.Assert.assertTrue;
 import ffx.potential.utils.Clustering.Conformation;
 import ffx.utilities.FFXTest;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import org.apache.commons.math3.ml.clustering.CentroidCluster;
 import org.junit.Test;
 
@@ -58,6 +60,7 @@ import org.junit.Test;
 public class ClusteringTest extends FFXTest {
 
   private static final int TRIALS = 200;
+  private static final long SEED = 1;
 
   /** The best clustering must be found no matter which conformation is the best seed. */
   @Test
@@ -73,7 +76,7 @@ public class ClusteringTest extends FFXTest {
         }
         distances.add(row);
       }
-      List<CentroidCluster<Conformation>> clusters = iterativeClustering(distances, TRIALS, 2.0);
+      List<CentroidCluster<Conformation>> clusters = iterativeClustering(distances, TRIALS, 2.0, SEED);
       assertEquals("Hub " + hub, 1, clusters.size());
       assertEquals("Hub " + hub, n, clusters.getFirst().getPoints().size());
     }
@@ -83,7 +86,7 @@ public class ClusteringTest extends FFXTest {
   @Test(timeout = 10000)
   public void testZeroTolerance() {
     List<double[]> distances = randomDistances(10);
-    List<CentroidCluster<Conformation>> clusters = iterativeClustering(distances, 1, 0.0);
+    List<CentroidCluster<Conformation>> clusters = iterativeClustering(distances, 1, 0.0, SEED);
     assertEquals(10, clusters.size());
     checkClusters(clusters, distances, 0.0);
   }
@@ -93,9 +96,33 @@ public class ClusteringTest extends FFXTest {
   public void testTolerance() {
     List<double[]> distances = randomDistances(30);
     for (double tolerance : new double[] {0.5, 1.0, 2.0, 4.0}) {
-      checkClusters(iterativeClustering(distances, 10, tolerance), distances, tolerance);
+      checkClusters(iterativeClustering(distances, 10, tolerance, SEED), distances, tolerance);
     }
-    assertEquals(1, iterativeClustering(distances, 1, 100.0).size());
+    assertEquals(1, iterativeClustering(distances, 1, 100.0, SEED).size());
+  }
+
+  /** Equal random seeds must give equal clusters, and the clusters must depend on the seed. */
+  @Test
+  public void testRandomSeed() {
+    List<double[]> distances = randomDistances(30);
+    Set<String> results = new HashSet<>();
+    for (long seed = 0; seed < 20; seed++) {
+      String result = toString(iterativeClustering(distances, 1, 2.0, seed));
+      assertEquals(result, toString(iterativeClustering(distances, 1, 2.0, seed)));
+      results.add(result);
+    }
+    assertTrue(results.size() > 1);
+  }
+
+  private static String toString(List<CentroidCluster<Conformation>> clusters) {
+    StringBuilder sb = new StringBuilder();
+    for (CentroidCluster<Conformation> cluster : clusters) {
+      for (Conformation conformation : cluster.getPoints()) {
+        sb.append(conformation.getIndex()).append(' ');
+      }
+      sb.append('|');
+    }
+    return sb.toString();
   }
 
   private static void checkClusters(List<CentroidCluster<Conformation>> clusters,
