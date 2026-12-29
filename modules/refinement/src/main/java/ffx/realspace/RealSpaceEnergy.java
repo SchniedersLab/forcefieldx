@@ -198,9 +198,8 @@ public class RealSpaceEnergy implements LambdaInterface, CrystalPotential {
    * {@inheritDoc}
    */
   @Override
-  public ffx.crystal.Crystal getCrystal() {
-    realSpaceData.getCrystal();
-    return null;
+  public Crystal getCrystal() {
+    throw new UnsupportedOperationException(" RealSpaceEnergy does not implement getCrystal yet.");
   }
 
   /**
@@ -208,7 +207,39 @@ public class RealSpaceEnergy implements LambdaInterface, CrystalPotential {
    */
   @Override
   public void setCrystal(Crystal crystal) {
-    logger.severe(" RealSpaceEnergy does implement setCrystal yet.");
+    throw new UnsupportedOperationException(" RealSpaceEnergy does not implement setCrystal yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public FractionalMode getFractionalMode() {
+    throw new UnsupportedOperationException(" RealSpaceEnergy does not implement getFractionalMode yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void setFractionalMode(FractionalMode mode) {
+    throw new UnsupportedOperationException(" RealSpaceEnergy does not implement setFractionalMode yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void computeFractionalCoordinates() {
+    throw new UnsupportedOperationException(" RealSpaceEnergy does not implement computeFractionalCoordinates yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void moveToFractionalCoordinates() {
+    throw new UnsupportedOperationException(" RealSpaceEnergy does not implement moveToFractionalCoordinates yet.");
   }
 
   /**

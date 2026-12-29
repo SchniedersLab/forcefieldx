@@ -347,7 +347,13 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
   /**
    * Utilize a provided SymOp
    */
-  private boolean useSymOp = false;
+  private final boolean useSymOp;
+  /**
+   * If topology 1 or topology 2 has alchemical atoms with independent coordinates, then this is true.
+   * <p>
+   * If there are softcore atoms, but coordinates are shared, then this is false.
+   */
+  private final boolean hasAlchemicalDegreesOfFreedom;
 
   /**
    * Constructor for DualTopologyEnergy.
@@ -451,6 +457,11 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
           + " Topology 2 has " + nShared2 + " shared atoms.\n"
           + " Please check the input files or force field parameters.");
     }
+
+    // If either topology has alchemical atoms with independent coordinates,
+    // then the dual topology system has alchemical degrees of freedom.
+    hasAlchemicalDegreesOfFreedom = nAlchemical1 > 0 || nAlchemical2 > 0;
+
     dualTopologyAtoms = new Atom[nShared1 + nAlchemical1 + nAlchemical2];
     dualTopologyAtoms2 = new Atom[nShared1 + nAlchemical1 + nAlchemical2];
     int indexShared = 0;
@@ -589,13 +600,22 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     logger.info(format(" Shared atoms: %d (1: %d of %d; 2: %d of %d)\n ", nShared, shared1, nActive1, shared2, nActive2));
     String symOpString = forceField2.getString("symop", null);
     if (symOpString != null) {
-      readSymOp(symOpString);
+      useSymOp = readSymOp(symOpString);
     } else {
       // Both end-states will use the same crystal object.
       potential2.setCrystal(potential1.getCrystal());
       useSymOp = false;
       symOp = null;
       inverse = null;
+    }
+
+    // Start from the fractional mode that is supported by this dual topology.
+    if (useSymOp) {
+      setFractionalMode(FractionalMode.OFF);
+    } else if (hasAlchemicalDegreesOfFreedom) {
+      setFractionalMode(FractionalMode.ATOM);
+    } else {
+      setFractionalMode(FractionalMode.MOLECULE);
     }
 
     // Check that all Dual-Topology atoms start with identical coordinates.
@@ -848,8 +868,9 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
    * Temporary method to be used as a benchmark. Move to SymOp?
    *
    * @param symOpString String containing sym op.
+   * @return True if a valid sym op was read successfully.
    */
-  private void readSymOp(String symOpString) {
+  private boolean readSymOp(String symOpString) {
     int numSymOps;
     try {
       String[] tokens = symOpString.split(" +");
@@ -886,9 +907,9 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
         }
       } else {
         logger.warning(format(" Provided symmetry operator is formatted incorrectly. Should have 12 or 14 entries, but found %3d.", numTokens));
-        return;
+        return false;
       }
-      useSymOp = true;
+
       // Define mask(s) needed to apply sym ops.
       mask = new boolean[numSymOps][nActive2];
       // Mask(s) used locally to check symmetry operator overlap.
@@ -979,6 +1000,8 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
     } catch (Exception ex) {
       logger.severe(" Error parsing SymOp for Dual Topology:\n (" + symOpString + ")" + Utilities.stackTraceToString(ex));
     }
+
+    return true;
   }
 
   /**
@@ -1175,28 +1198,118 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
   }
 
   /**
+   * Get the crystal for the dual topology.
+   * <p>
+   * Both end-states use the same boundary conditions, unless atoms are mapped between different crystals by
+   * symmetry operators. In that case, the crystal of topology 1 is returned.
+   * <p>
    * {@inheritDoc}
    */
   @Override
   public Crystal getCrystal() {
-    // TODO: Handle the case where each system has a unique crystal instance (e.g., different space groups).
-    if (useSymOp && logger.isLoggable(Level.FINE)) {
-      logger.fine(" Get method only returned first crystal.");
+    if (!useSymOp) {
+      requireEqualCrystals();
+    } else if (logger.isLoggable(Level.FINE)) {
+      logger.fine(" Dual topology with symmetry operators: returning the crystal of topology 1.");
     }
     return potential1.getCrystal();
   }
 
   /**
+   * Set both topologies to this crystal. Both end-states need to be using the same boundary conditions.
+   * <p>
    * {@inheritDoc}
    */
   @Override
   public void setCrystal(Crystal crystal) {
-    // TODO: Handle the case where each system has a unique crystal instance (e.g., different space groups).
-    if (useSymOp && logger.isLoggable(Level.FINE)) {
-      logger.fine(" Both systems set to the same crystal.");
-    }
+    requireEqualCrystals();
     potential1.setCrystal(crystal);
     potential2.setCrystal(crystal);
+  }
+
+  /**
+   * Check that both end-states are using the same boundary conditions.
+   *
+   * @throws IllegalStateException If the crystals of the end-states differ.
+   */
+  private void requireEqualCrystals() {
+    Crystal crystal1 = potential1.getCrystal();
+    Crystal crystal2 = potential2.getCrystal();
+    if (!crystal1.equals(crystal2)) {
+      String message = format(
+          " A dual topology with different crystals does not support changing the unit cell:\n  1: %s\n  2: %s",
+          crystal1.getUnitCell().toShortString(), crystal2.getUnitCell().toShortString());
+      logger.severe(message);
+      throw new IllegalStateException(message);
+    }
+  }
+
+  /**
+   * Move both topologies to fractional coordinates.
+   * <p>
+   * {@inheritDoc}
+   */
+  @Override
+  public void moveToFractionalCoordinates() {
+    potential1.moveToFractionalCoordinates();
+    potential2.moveToFractionalCoordinates();
+  }
+
+  /**
+   * Compute fractional coordinates for both topologies.
+   * <p>
+   * {@inheritDoc}
+   */
+  @Override
+  public void computeFractionalCoordinates() {
+    potential1.computeFractionalCoordinates();
+    potential2.computeFractionalCoordinates();
+  }
+
+  /**
+   * Apply the same fractional mode to both topologies.
+   * <p>
+   * If alchemical degrees of freedom are present, MOLECULE fractional mode is not allowed and will be switched to ATOM fractional mode.
+   * If symmetry operators are used, only OFF fractional mode is supported and will be switched to OFF if another mode is requested.
+   * <p>
+   * {@inheritDoc}
+   */
+  @Override
+  public void setFractionalMode(FractionalMode fractionalMode) {
+    if (hasAlchemicalDegreesOfFreedom) {
+      // Do not allow MOLECULE fractional mode if there are alchemical degrees of freedom.
+      if (fractionalMode == FractionalMode.MOLECULE) {
+        logger.warning(" Dual topology energy does not support MOLECULE fractional mode with alchemical degrees of freedom; switching to ATOM fractional mode.");
+        fractionalMode = FractionalMode.ATOM;
+      }
+    }
+
+    if (useSymOp) {
+      // Only OFF fractional mode is supported with symmetry operators.
+      if (fractionalMode != FractionalMode.OFF) {
+        logger.warning(" Dual topology energy only supports OFF fractional mode with symmetry operators enabled; switching to OFF fractional mode.");
+        fractionalMode = FractionalMode.OFF;
+      }
+    }
+
+    potential1.setFractionalMode(fractionalMode);
+    potential2.setFractionalMode(fractionalMode);
+  }
+
+  /**
+   * Get the fractional mode for both topologies.
+   * <p>
+   * @return The fractional mode for both topologies.
+   */
+  @Override
+  public FractionalMode getFractionalMode() {
+    // Both topologies should have the same fractional mode.
+    FractionalMode fractionalMode1 = potential1.getFractionalMode();
+    FractionalMode fractionalMode2 = potential2.getFractionalMode();
+    if (fractionalMode1 != fractionalMode2) {
+      logger.warning(format(" Dual topology energy has different fractional modes for topologies: %s vs %s", fractionalMode1, fractionalMode2));
+    }
+    return potential1.getFractionalMode();
   }
 
   /**

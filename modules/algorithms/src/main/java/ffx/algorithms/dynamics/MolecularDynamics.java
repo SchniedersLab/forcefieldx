@@ -1249,7 +1249,10 @@ public class MolecularDynamics implements Runnable, Terminatable {
           done = true;
           throw new IllegalStateException(message);
         } else {
-          molecularAssembly[0].setCrystal(crystal);
+          // Each topology needs to know that the unit cell parameters changed.
+          for (MolecularAssembly assembly : molecularAssembly) {
+            assembly.setCrystal(assembly.getCrystal());
+          }
           potential.setCoordinates(x);
           potential.setVelocity(v);
           potential.setAcceleration(a);

@@ -43,11 +43,19 @@ import static org.junit.Assert.assertTrue;
 
 import ffx.algorithms.misc.AlgorithmsTest;
 import ffx.crystal.Crystal;
+import ffx.crystal.CrystalPotential;
+import ffx.crystal.CrystalPotential.FractionalMode;
+import ffx.numerics.switching.PowerSwitch;
+import ffx.potential.DualTopologyEnergy;
 import ffx.potential.ForceFieldEnergy;
 import ffx.potential.MolecularAssembly;
 import ffx.potential.bonded.Atom;
 import ffx.potential.bonded.MSNode;
 import ffx.potential.utils.PotentialsUtils;
+import ffx.utilities.Constants;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.Test;
 
@@ -120,6 +128,140 @@ public class BarostatTest extends AlgorithmsTest {
     }
     assertTrue("No barostat move was accepted.", accepted > 0);
     forceFieldEnergy.destroy();
+  }
+
+  /**
+   * Without interactions, the volume distribution at constant pressure is V^N exp(-PV/kT) with a mean of
+   * (N + 1) kT/P, where N is the number of points whose fractional coordinates are constant during a
+   * move: 27 molecules, 81 atoms or none.
+   */
+  @Test
+  public void testIdealGasVolume() throws IOException {
+    MolecularAssembly assembly = new PotentialsUtils().openQuietly(writeIdealGas("water", ""));
+    ForceFieldEnergy forceFieldEnergy = assembly.getPotentialEnergy();
+    for (FractionalMode mode : FractionalMode.values()) {
+      forceFieldEnergy.setFractionalMode(mode);
+      int n = switch (mode) {
+        case MOLECULE -> 27;
+        case ATOM -> 81;
+        case OFF -> 0;
+      };
+      checkIdealGasVolume(assembly, forceFieldEnergy, n);
+    }
+    forceFieldEnergy.destroy();
+  }
+
+  /**
+   * If only one of the topologies has atoms with independent coordinates, then a dual topology samples more
+   * atoms than either topology, and the coordinates of all of them are scaled with the unit cell.
+   */
+  @Test
+  public void testDualTopologyIdealGasVolume() throws IOException {
+    PotentialsUtils utils = new PotentialsUtils();
+    // The first water molecule of each topology has independent coordinates.
+    MolecularAssembly assembly1 = utils.openQuietly(writeIdealGas("water1", "lambdaterm true\n"));
+    MolecularAssembly assembly2 = utils.openQuietly(writeIdealGas("water2", "lambdaterm true\n"));
+    for (MolecularAssembly assembly : new MolecularAssembly[] {assembly1, assembly2}) {
+      for (int i = 0; i < 3; i++) {
+        assembly.getAtomArray()[i].setApplyLambda(true);
+      }
+    }
+    DualTopologyEnergy dualTopologyEnergy = new DualTopologyEnergy(assembly1, assembly2, new PowerSwitch());
+    assertEquals(3 * 84, dualTopologyEnergy.getNumberOfVariables());
+    assertEquals(FractionalMode.ATOM, dualTopologyEnergy.getFractionalMode());
+    // A dual topology with independent atoms does not support scaling by molecule.
+    dualTopologyEnergy.setFractionalMode(FractionalMode.MOLECULE);
+    assertEquals(FractionalMode.ATOM, assembly1.getFractionalMode());
+    assertEquals(FractionalMode.ATOM, assembly2.getFractionalMode());
+    checkIdealGasVolume(assembly1, dualTopologyEnergy, 84);
+    dualTopologyEnergy.destroy();
+  }
+
+  /**
+   * Two topologies that share all coordinates and the unit cell are scaled by molecule. After an accepted
+   * move, the energy, gradient and coordinates must be consistent, and both topologies must agree.
+   */
+  @Test
+  public void testDualTopologyAcceptedMoves() {
+    PotentialsUtils utils = new PotentialsUtils();
+    MolecularAssembly assembly1 = utils.openQuietly(getResourcePath("watertiny.xyz"));
+    MolecularAssembly assembly2 = utils.openQuietly(getResourcePath("watertiny.xyz"));
+    DualTopologyEnergy dualTopologyEnergy = new DualTopologyEnergy(assembly1, assembly2, new PowerSwitch());
+    dualTopologyEnergy.setLambda(0.5);
+    assertEquals(FractionalMode.MOLECULE, dualTopologyEnergy.getFractionalMode());
+
+    Barostat barostat = new Barostat(assembly1, dualTopologyEnergy);
+    barostat.setMaxVolumeMove(10.0);
+    barostat.setMinDensity(0.5);
+    barostat.setMaxDensity(2.0);
+    int n = dualTopologyEnergy.getNumberOfVariables();
+    double[] x = dualTopologyEnergy.getCoordinates(new double[n]);
+    double[] g = new double[n];
+    double[] expectedGradient = new double[n];
+    int accepted = 0;
+    for (int attempt = 0; attempt < 100 && accepted < 3; attempt++) {
+      double volume = dualTopologyEnergy.getCrystal().getUnitCell().volume;
+      double energy = barostat.energyAndGradient(x, g);
+      if (dualTopologyEnergy.getCrystal().getUnitCell().volume != volume) {
+        accepted++;
+        assertEquals("Unit cell of topology 2", assembly1.getCrystal(), assembly2.getCrystal());
+        ForceFieldEnergy energy2 = assembly2.getPotentialEnergy();
+        assertArrayEquals("Coordinates of topology 2", x, energy2.getCoordinates(new double[n]), 1.0e-9);
+        assertEquals("Energy", dualTopologyEnergy.energyAndGradient(x, expectedGradient), energy, 1.0e-6);
+        assertArrayEquals("Gradient", expectedGradient, g, 1.0e-6);
+      }
+    }
+    assertTrue("No barostat move was accepted.", accepted > 0);
+    dualTopologyEnergy.destroy();
+  }
+
+  /**
+   * Write a water box without any interactions.
+   *
+   * @param name       The base file name.
+   * @param properties Additional properties.
+   * @return The path of the coordinate file.
+   * @throws IOException If the files cannot be written.
+   */
+  private String writeIdealGas(String name, String properties) throws IOException {
+    Path directory = registerTemporaryDirectory();
+    Path file = directory.resolve(name + ".xyz");
+    Files.copy(Path.of(getResourcePath("watertiny.xyz")), file);
+    Files.writeString(directory.resolve(name + ".properties"), "forcefield amoeba-water-2003\na-axis 9.3215\n"
+        + "bondterm false\nangleterm false\nureyterm false\nvdwterm false\nmpoleterm false\n" + properties);
+    return file.toString();
+  }
+
+  /**
+   * Compare the mean volume of an ideal gas with its exact value.
+   *
+   * @param assembly  The first topology.
+   * @param potential The potential, which must be zero for all coordinates.
+   * @param n         The number of points that are scaled with the unit cell.
+   */
+  private static void checkIdealGasVolume(MolecularAssembly assembly, CrystalPotential potential, int n) {
+    // Choose the pressure for a mean volume of 1000 A^3.
+    double expected = 1000.0;
+    double pressure = (n + 1) * Constants.R * 298.15 / expected * Constants.PRESCON;
+    Barostat barostat = new Barostat(assembly, potential);
+    barostat.setPressure(pressure);
+    barostat.setIsotropic(true);
+    barostat.setMinDensity(1.0e-3);
+    barostat.setMaxDensity(1.0e6);
+    // Moves of about two standard deviations are close to optimal.
+    barostat.setMaxVolumeMove(2.0 * expected / Math.sqrt(n + 1.0));
+
+    double[] x = potential.getCoordinates(new double[potential.getNumberOfVariables()]);
+    double[] g = new double[x.length];
+    int steps = 4000;
+    double sum = 0.0;
+    for (int i = 0; i < steps; i++) {
+      assertEquals("Energy of an ideal gas", 0.0, barostat.energyAndGradient(x, g), 0.0);
+      sum += potential.getCrystal().getUnitCell().volume;
+    }
+    // Allow for about 7 standard errors with a correlation time of 10 steps.
+    double tolerance = 7.0 * expected / Math.sqrt(n + 1.0) * Math.sqrt(10.0 / steps);
+    assertEquals("Mean volume for " + n + " particles", expected, sum / steps, tolerance);
   }
 
   /**

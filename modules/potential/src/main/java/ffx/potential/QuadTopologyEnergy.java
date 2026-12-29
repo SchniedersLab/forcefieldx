@@ -390,6 +390,26 @@ public class QuadTopologyEnergy implements CrystalPotential, LambdaInterface {
     dualTopB.setCrystal(crystal);
   }
 
+  @Override
+  public FractionalMode getFractionalMode() {
+    throw new UnsupportedOperationException("Not implemented yet.");
+  }
+
+  @Override
+  public void setFractionalMode(FractionalMode mode) {
+    throw new UnsupportedOperationException("Not implemented yet.");
+  }
+
+  @Override
+  public void computeFractionalCoordinates() {
+    throw new UnsupportedOperationException("Not implemented yet.");
+  }
+
+  @Override
+  public void moveToFractionalCoordinates() {
+    throw new UnsupportedOperationException("Not implemented yet.");
+  }
+
   /**
    * Returns the first component DualTopologyEnergy.
    *

@@ -49,6 +49,15 @@ import ffx.numerics.Potential;
 public interface CrystalPotential extends Potential {
 
   /**
+   * The FractionalMode enum specifies the mode for fractional coordinates.
+   */
+  enum FractionalMode {
+    OFF,
+    MOLECULE,
+    ATOM
+  }
+
+  /**
    * Get the Crystal instance that specifies the periodic boundary conditions and symmetry.
    *
    * @return a Crystal instance.
@@ -61,4 +70,29 @@ public interface CrystalPotential extends Potential {
    * @param crystal a Crystal instance.
    */
   void setCrystal(Crystal crystal);
+
+  /**
+   * Getter for the field <code>fractionalMode</code>.
+   *
+   * @return a FractionalMode object.
+   */
+  FractionalMode getFractionalMode();
+
+  /**
+   * Setter for the field <code>fractionalMode</code>.
+   *
+   * @param mode a FractionalMode object.
+   */
+  void setFractionalMode(FractionalMode mode);
+
+  /**
+   * Compute fractional coordinates.
+   */
+  void computeFractionalCoordinates();
+
+  /**
+   * Move to fractional coordinates.
+   */
+  void moveToFractionalCoordinates();
+
 }

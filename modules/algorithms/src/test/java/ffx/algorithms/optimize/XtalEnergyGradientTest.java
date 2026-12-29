@@ -37,10 +37,10 @@
 // ******************************************************************************
 package ffx.algorithms.optimize;
 
+import ffx.crystal.CrystalPotential.FractionalMode;
 import ffx.algorithms.misc.AlgorithmsTest;
 import ffx.potential.ForceFieldEnergy;
 import ffx.potential.MolecularAssembly;
-import ffx.potential.MolecularAssembly.FractionalMode;
 import ffx.potential.XtalEnergy;
 import ffx.potential.utils.PotentialsUtils;
 import org.junit.Test;

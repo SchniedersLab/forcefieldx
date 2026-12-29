@@ -406,7 +406,39 @@ public class RefinementEnergy implements LambdaInterface, CrystalPotential, Algo
    */
   @Override
   public void setCrystal(Crystal crystal) {
-    logger.severe(" RefinementEnergy does implement setCrystal yet.");
+    dataEnergy.setCrystal(crystal);
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public FractionalMode getFractionalMode() {
+    throw new UnsupportedOperationException(" RefinementEnergy does not implement getFractionalMode yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void setFractionalMode(FractionalMode mode) {
+    throw new UnsupportedOperationException(" RefinementEnergy does not implement setFractionalMode yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void computeFractionalCoordinates() {
+    throw new UnsupportedOperationException(" RefinementEnergy does not implement computeFractionalCoordinates yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void moveToFractionalCoordinates() {
+    throw new UnsupportedOperationException(" RefinementEnergy does not implement moveToFractionalCoordinates yet.");
   }
 
   /**

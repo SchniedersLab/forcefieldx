@@ -322,6 +322,38 @@ public class XRayEnergy implements LambdaInterface, CrystalPotential {
    * {@inheritDoc}
    */
   @Override
+  public FractionalMode getFractionalMode() {
+    throw new UnsupportedOperationException(" XRayEnergy does not implement getFractionalMode yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void setFractionalMode(FractionalMode mode) {
+    throw new UnsupportedOperationException(" XRayEnergy does not implement setFractionalMode yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void computeFractionalCoordinates() {
+    throw new UnsupportedOperationException(" XRayEnergy does not implement computeFractionalCoordinates yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void moveToFractionalCoordinates() {
+    throw new UnsupportedOperationException(" XRayEnergy does not implement moveToFractionalCoordinates yet.");
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
   public STATE getEnergyTermState() {
     return state;
   }

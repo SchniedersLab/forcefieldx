@@ -38,9 +38,9 @@
 package ffx.potential;
 
 import ffx.crystal.Crystal;
+import ffx.crystal.CrystalPotential.FractionalMode;
 import ffx.crystal.SpaceGroup;
 import ffx.numerics.Potential;
-import ffx.potential.MolecularAssembly.FractionalMode;
 import ffx.potential.bonded.Atom;
 
 import java.util.ArrayList;
@@ -399,7 +399,7 @@ public class XtalEnergy implements Potential {
   /**
    * setFractionalCoordinateMode.
    *
-   * @param fractionalMode a {@link ffx.potential.MolecularAssembly.FractionalMode} object.
+   * @param fractionalMode a {@link ffx.crystal.CrystalPotential.FractionalMode} object.
    */
   public void setFractionalCoordinateMode(FractionalMode fractionalMode) {
     this.fractionalMode = fractionalMode;

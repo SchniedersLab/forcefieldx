@@ -38,6 +38,7 @@
 package ffx.potential.commands;
 
 import ffx.crystal.Crystal;
+import ffx.crystal.CrystalPotential;
 import ffx.numerics.math.SummaryStatistics;
 import ffx.potential.MolecularAssembly;
 import ffx.potential.cli.PotentialCommand;
@@ -49,6 +50,7 @@ import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
+import static ffx.crystal.CrystalPotential.FractionalMode.MOLECULE;
 import static java.lang.String.format;
 
 /**
@@ -158,7 +160,7 @@ public class Density extends PotentialCommand {
       logger.info(densStats.toString());
 
       if (doPrint) {
-        activeAssembly.setFractionalMode(MolecularAssembly.FractionalMode.MOLECULE);
+        activeAssembly.setFractionalMode(MOLECULE);
         activeAssembly.computeFractionalCoordinates();
         crystal.setDensity(densStats.mean, totMass);
         activeAssembly.moveToFractionalCoordinates();

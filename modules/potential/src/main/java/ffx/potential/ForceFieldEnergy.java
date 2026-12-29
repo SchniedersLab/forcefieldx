@@ -2040,6 +2040,38 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
 
   /**
    * {@inheritDoc}
+   */
+  @Override
+  public void computeFractionalCoordinates() {
+    molecularAssembly.computeFractionalCoordinates();
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void moveToFractionalCoordinates() {
+    molecularAssembly.moveToFractionalCoordinates();
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void setFractionalMode(FractionalMode mode) {
+    molecularAssembly.setFractionalMode(mode);
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public FractionalMode getFractionalMode() {
+    return molecularAssembly.getFractionalMode();
+  }
+
+  /**
+   * {@inheritDoc}
    *
    * <p>Getter for the field <code>crystal</code>.
    */

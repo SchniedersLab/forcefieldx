@@ -40,11 +40,11 @@ package ffx.algorithms.optimize;
 import ffx.algorithms.AlgorithmListener;
 import ffx.algorithms.Terminatable;
 import ffx.crystal.Crystal;
+import ffx.crystal.CrystalPotential.FractionalMode;
 import ffx.numerics.Potential;
 import ffx.numerics.optimization.OptimizationListener;
 import ffx.potential.ForceFieldEnergy;
 import ffx.potential.MolecularAssembly;
-import ffx.potential.MolecularAssembly.FractionalMode;
 import ffx.potential.XtalEnergy;
 import ffx.utilities.Constants;
 

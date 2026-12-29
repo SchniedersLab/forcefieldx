@@ -43,11 +43,7 @@ import ffx.crystal.SpaceGroup;
 import ffx.numerics.Potential;
 import ffx.numerics.math.RunningStatistics;
 import ffx.potential.MolecularAssembly;
-import ffx.potential.bonded.Atom;
-import ffx.potential.parsers.XYZFilter;
-import org.apache.commons.io.FilenameUtils;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
@@ -55,7 +51,6 @@ import java.util.logging.Logger;
 
 import static ffx.crystal.LatticeSystem.check;
 import static ffx.numerics.math.ScalarMath.mirrorDegrees;
-import static ffx.utilities.Constants.AVOGADRO;
 import static ffx.utilities.Constants.PRESCON;
 import static ffx.utilities.Constants.R;
 import static java.lang.String.format;
@@ -78,10 +73,6 @@ public class Barostat implements CrystalPotential {
 
   private static final Logger logger = Logger.getLogger(Barostat.class.getName());
 
-  /**
-   * MolecularAssembly being simulated.
-   */
-  private final MolecularAssembly molecularAssembly;
   /**
    * Boundary conditions and symmetry operators (could be a ReplicatedCrystal).
    */
@@ -111,7 +102,7 @@ public class Barostat implements CrystalPotential {
    */
   private final SpaceGroup spaceGroup;
   /**
-   * Number of molecules in the systems.
+   * The number of molecules in the system.
    */
   private final int nMolecules;
   /**
@@ -258,22 +249,34 @@ public class Barostat implements CrystalPotential {
    */
   public Barostat(MolecularAssembly molecularAssembly, CrystalPotential potential,
                   double temperature) {
-
-    this.molecularAssembly = molecularAssembly;
     this.potential = potential;
     this.kT = temperature * R;
 
     crystal = potential.getCrystal();
     unitCell = crystal.getUnitCell();
     spaceGroup = unitCell.spaceGroup;
-    // Atoms in the system.
-    Atom[] atoms = molecularAssembly.getAtomArray();
-    // Number of atoms.
-    int nAtoms = atoms.length;
     nSymm = spaceGroup.getNumberOfSymOps();
     mass = molecularAssembly.getMass();
-    x = new double[3 * nAtoms];
-    nMolecules = molecularAssembly.fractionalCount();
+    // A dual topology can have more variables than its first topology.
+    x = new double[potential.getNumberOfVariables()];
+    nMolecules = molecularAssembly.getNumberOfMolecules();
+    // Fail now if the potential does not support changing its unit cell.
+    potential.setCrystal(crystal);
+  }
+
+  /**
+   * The number of particles N for the volume entropy term -N kT ln(V'/V). This is the number of points
+   * whose fractional coordinates are constant during a move, so it must match the fractional mode: the
+   * centers of mass of molecules, all sampled atoms, or none if Cartesian coordinates are constant.
+   *
+   * @return The number of particles that are scaled with the unit cell.
+   */
+  private int getNumberOfScaledParticles() {
+    return switch (potential.getFractionalMode()) {
+      case MOLECULE -> nMolecules;
+      case ATOM -> potential.getNumberOfVariables() / 3;
+      case OFF -> 0;
+    };
   }
 
   /**
@@ -394,6 +397,38 @@ public class Barostat implements CrystalPotential {
   @Override
   public void setCrystal(Crystal crystal) {
     potential.setCrystal(crystal);
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public FractionalMode getFractionalMode() {
+    return potential.getFractionalMode();
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void setFractionalMode(FractionalMode mode) {
+    potential.setFractionalMode(mode);
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void computeFractionalCoordinates() {
+    potential.computeFractionalCoordinates();
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  @Override
+  public void moveToFractionalCoordinates() {
+    potential.moveToFractionalCoordinates();
   }
 
   /**
@@ -557,10 +592,10 @@ public class Barostat implements CrystalPotential {
    * @param density a double.
    */
   public void setDensity(double density) {
-    molecularAssembly.computeFractionalCoordinates();
+    computeFractionalCoordinates();
     crystal.setDensity(density, mass);
-    potential.setCrystal(crystal);
-    molecularAssembly.moveToFractionalCoordinates();
+    setCrystal(crystal);
+    moveToFractionalCoordinates();
   }
 
   /**
@@ -638,12 +673,7 @@ public class Barostat implements CrystalPotential {
     // Enforce minimum & maximum density constraints.
     double den = density();
     if (Double.isNaN(den) || Double.isNaN(a) || Double.isNaN(b) || Double.isNaN(c) || Double.isNaN(alpha) || Double.isNaN(beta) || Double.isNaN(gamma)) {
-      logger.warning(format(" Found value of NaN: density: %7.4f a: %7.4f b: %7.4f c: %7.4f alpha: %7.4f beta: %7.4f gamma: %7.4f",
-          den, a, b, c, alpha, beta, gamma));
-      File errorFile = new File(FilenameUtils.removeExtension(molecularAssembly.getFile().getName()) + "_err.xyz");
-      XYZFilter.version(errorFile);
-      XYZFilter writeFilter = new XYZFilter(errorFile, molecularAssembly, molecularAssembly.getForceField(), molecularAssembly.getProperties());
-      writeFilter.writeFile(errorFile, true, null);
+      logger.warning(format(" Found value of NaN: density: %7.4f a: %7.4f b: %7.4f c: %7.4f alpha: %7.4f beta: %7.4f gamma: %7.4f", den, a, b, c, alpha, beta, gamma));
     }
     if (den < minDensity || den > maxDensity) {
       if (logger.isLoggable(Level.FINE)) {
@@ -675,10 +705,10 @@ public class Barostat implements CrystalPotential {
 
     // Apply the boundary condition for the proposed move. If the move is
     // rejected, then the previous boundary conditions must be restored.
-    potential.setCrystal(crystal);
+    setCrystal(crystal);
 
-    // Update atomic coordinates to maintain molecular fractional centers of mass.
-    molecularAssembly.moveToFractionalCoordinates();
+    // Update atomic coordinates.
+    moveToFractionalCoordinates();
 
     // Save the new volume
     double newV = unitCell.volume / nSymm;
@@ -695,7 +725,7 @@ public class Barostat implements CrystalPotential {
     double dEV = pressure * (newV - currentV) / PRESCON;
 
     // Compute the volume entropy
-    double dES = -nMolecules * kT * log(newV / currentV);
+    double dES = -getNumberOfScaledParticles() * kT * log(newV / currentV);
 
     // Add up the contributions
     double dE = dPE + dEV + dES;
@@ -761,10 +791,10 @@ public class Barostat implements CrystalPotential {
     crystal.changeUnitCellParameters(a, b, c, alpha, beta, gamma);
 
     // Reset the potential PBC.
-    potential.setCrystal(crystal);
+    setCrystal(crystal);
 
-    // Reset the atomic coordinates to maintain molecular fractional centers of mass.
-    molecularAssembly.moveToFractionalCoordinates();
+    // Reset the atomic coordinates.
+    moveToFractionalCoordinates();
   }
 
   /**
@@ -966,11 +996,11 @@ public class Barostat implements CrystalPotential {
    * @return The potential energy after attempting the MC move.
    */
   private double applyBarostat(double currentE) {
-    // Determine the current molecular centers of mass in fractional coordinates.
-    molecularAssembly.computeFractionalCoordinates();
+    // Determine the current fractional coordinates.
+    computeFractionalCoordinates();
 
     // Collect the current unit cell parameters.
-    crystal = potential.getCrystal();
+    crystal = getCrystal();
     unitCell = crystal.getUnitCell();
     a = unitCell.a;
     b = unitCell.b;

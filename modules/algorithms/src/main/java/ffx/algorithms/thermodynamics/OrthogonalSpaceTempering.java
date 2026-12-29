@@ -511,6 +511,38 @@ public class OrthogonalSpaceTempering implements CrystalPotential, LambdaInterfa
     }
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    public FractionalMode getFractionalMode() {
+        return potential.getFractionalMode();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void setFractionalMode(FractionalMode mode) {
+        potential.setFractionalMode(mode);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void computeFractionalCoordinates() {
+        potential.computeFractionalCoordinates();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void moveToFractionalCoordinates() {
+        potential.moveToFractionalCoordinates();
+    }
+
+    /**
      * Returns the number of energy evaluations performed by this OST, including those picked up in the
      * lambda file.
      *

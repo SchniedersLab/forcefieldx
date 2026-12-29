@@ -39,6 +39,8 @@ package ffx.potential;
 
 import edu.rit.pj.ParallelTeam;
 import ffx.crystal.Crystal;
+import ffx.crystal.CrystalPotential;
+import ffx.crystal.CrystalPotential.FractionalMode;
 import ffx.crystal.SymOp;
 import ffx.potential.bonded.Atom;
 import ffx.potential.bonded.Bond;
@@ -1247,16 +1249,16 @@ public class MolecularAssembly extends MSGroup {
   /**
    * Getter for the field <code>fractionalMode</code>.
    *
-   * @return a {@link ffx.potential.MolecularAssembly.FractionalMode} object.
+   * @return a {@link ffx.crystal.CrystalPotential.FractionalMode} object.
    */
-  public FractionalMode getFractionalMode() {
+  public CrystalPotential.FractionalMode getFractionalMode() {
     return fractionalMode;
   }
 
   /**
    * Setter for the field <code>fractionalMode</code>.
    *
-   * @param mode a {@link ffx.potential.MolecularAssembly.FractionalMode} object.
+   * @param mode a {@link ffx.crystal.CrystalPotential.FractionalMode} object.
    */
   public void setFractionalMode(FractionalMode mode) {
     fractionalMode = mode;
@@ -2506,9 +2508,4 @@ public class MolecularAssembly extends MSGroup {
     }
   }
 
-  public enum FractionalMode {
-    OFF,
-    MOLECULE,
-    ATOM
-  }
 }
