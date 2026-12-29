@@ -152,7 +152,7 @@ public class ConvexHullTest extends FFXTest {
             logger.info(pnt.x + " " + pnt.y + " " + pnt.z);
             boolean found = false;
             for (Point3d point3d : expected) {
-                double diff = Math.abs(pnt.x - point3d.x) + Math.abs(pnt.y - point3d.y) + Math.abs(pnt.y - point3d.y);
+                double diff = Math.abs(pnt.x - point3d.x) + Math.abs(pnt.y - point3d.y) + Math.abs(pnt.z - point3d.z);
                 if (diff < 0.0000001) {
                     found = true;
                 }

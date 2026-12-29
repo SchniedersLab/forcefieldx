@@ -58,12 +58,12 @@ public class Vertex {
   int index;
 
   /**
-   * List forward link.
+   * List backward link.
    */
   Vertex prev;
 
   /**
-   * List backward link.
+   * List forward link.
    */
   Vertex next;
 

@@ -223,6 +223,23 @@ public class QuickHull3D {
   private static final double DOUBLE_PREC = 2.2204460492503131e-16;
 
   /**
+   * Automatic tolerances are not increased beyond this fraction of the size of the point set, which
+   * is also the accuracy that is required if the hull has thin faces.
+   */
+  private static final double MAX_RELATIVE_TOLERANCE = 1.0e-8;
+
+  /**
+   * A face is thin if its height is less than this fraction of the size of the point set. The
+   * direction of its normal is then not accurate.
+   */
+  private static final double THIN_FACE = 1.0e-6;
+
+  /**
+   * True if a thin triangle was created while building the hull.
+   */
+  private boolean hasThinFaces;
+
+  /**
    * Returns the distance tolerance that was used for the most recently
    * computed hull. The distance tolerance is used to determine when faces are
    * unambiguously convex with respect to each other, and when points are
@@ -284,17 +301,18 @@ public class QuickHull3D {
   }
 
   private Vertex removeAllPointsFromFace(Face face) {
-    if (face.outside != null) {
-      Vertex end = face.outside;
+    Vertex start = face.outside;
+    if (start != null) {
+      Vertex end = start;
       while (end.next != null && end.next.face == face) {
         end = end.next;
       }
-      claimed.delete(face.outside, end);
+      claimed.delete(start, end);
       end.next = null;
-      return face.outside;
-    } else {
-      return null;
+      // The points must not be removed again, because they can be in another list by then.
+      face.outside = null;
     }
+    return start;
   }
 
   /**
@@ -493,6 +511,7 @@ public class QuickHull3D {
     faces.clear();
     claimed.clear();
     numFaces = 0;
+    numVertices = 0;
     numPoints = nump;
   }
 
@@ -527,8 +546,18 @@ public class QuickHull3D {
   /**
    * Computes per-axis min/max vertices and sets characteristic length and tolerance.
    * Used to seed the initial simplex and numerical thresholds.
+   *
+   * @throws IllegalArgumentException if a coordinate is not finite
    */
   protected void computeMaxAndMin() {
+    for (int i = 0; i < numPoints; i++) {
+      Point3d pnt = pointBuffer[i].pnt;
+      if (!Double.isFinite(pnt.x) || !Double.isFinite(pnt.y) || !Double.isFinite(pnt.z)) {
+        throw new IllegalArgumentException("The coordinates of input point " + i + " are not finite: "
+            + pnt.x + ", " + pnt.y + ", " + pnt.z);
+      }
+    }
+
     Vector3d max = new Vector3d();
     Vector3d min = new Vector3d();
 
@@ -627,6 +656,11 @@ public class QuickHull3D {
       throw new IllegalArgumentException("Input points appear to be colinear");
     }
     nrml.normalize();
+    // If the third vertex is close to the line, then round-off can leave a component of the normal
+    // along the line, which would make coplanar points appear to be out of the plane.
+    diff02.scale(nrml.dot(u01), u01);
+    nrml.sub(diff02);
+    nrml.normalize();
 
     double maxDist = 0;
     double d0 = vtx[2].pnt.dot(nrml);
@@ -710,7 +744,8 @@ public class QuickHull3D {
   }
 
   /**
-   * Returns the vertex points in this hull.
+   * Returns the vertex points in this hull. The points are not copied, so their coordinates change if
+   * this object is used to build another hull.
    *
    * @return array of vertex points
    * @see QuickHull3D#getVertices(double[])
@@ -841,7 +876,7 @@ public class QuickHull3D {
    * By default, the face indices are numbered with respect to the hull
    * vertices (as opposed to the input points), with a lowest index of 1, and
    * are arranged counter-clockwise. However, this can be changed by setting
-   * {@link #POINT_RELATIVE POINT_RELATIVE}, {@link #INDEXED_FROM_ONE
+   * {@link #POINT_RELATIVE POINT_RELATIVE}, {@link #INDEXED_FROM_ZERO
    * INDEXED_FROM_ZERO}, or {@link #CLOCKWISE CLOCKWISE} in the indexFlags
    * parameter.
    *
@@ -1081,6 +1116,7 @@ public class QuickHull3D {
    */
   private HalfEdge addAdjoiningFace(Vertex eyeVtx, HalfEdge he) {
     Face face = Face.createTriangle(eyeVtx, he.tail(), he.head());
+    hasThinFaces |= isThin(face);
     faces.add(face);
     face.getEdge(-1).setOpposite(he.getOpposite());
     return face.getEdge(0);
@@ -1096,6 +1132,9 @@ public class QuickHull3D {
    */
   protected void addNewFaces(FaceList newFaces, Vertex eyeVtx, Vector<HalfEdge> horizon) {
     newFaces.clear();
+    if (horizon.size() < 3) {
+      throw new InternalErrorException("horizon with " + horizon.size() + " edges");
+    }
 
     HalfEdge hedgeSidePrev = null;
     HalfEdge hedgeSideBegin = null;
@@ -1119,14 +1158,17 @@ public class QuickHull3D {
   /**
    * Selects the next vertex to add: the farthest point above some face that currently
    * has outside points claimed.
+   * <p>
+   * The plane of a face changes if it is merged, so its points may no longer be above it. Such
+   * points are assigned to another face, or discarded if they are not above any face.
    *
    * @return the next Vertex to add to the hull, or null if none remain
    */
   protected Vertex nextPointToAdd() {
-    if (!claimed.isEmpty()) {
+    while (!claimed.isEmpty()) {
       Face eyeFace = claimed.first().face;
       Vertex eyeVtx = null;
-      double maxDist = 0;
+      double maxDist = tolerance;
       for (Vertex vtx = eyeFace.outside; vtx != null && vtx.face == eyeFace; vtx = vtx.next) {
         double dist = eyeFace.distanceToPlane(vtx.pnt);
         if (dist > maxDist) {
@@ -1134,9 +1176,38 @@ public class QuickHull3D {
           eyeVtx = vtx;
         }
       }
-      return eyeVtx;
-    } else {
-      return null;
+      if (eyeVtx != null) {
+        return eyeVtx;
+      }
+      Vertex vtxNext = removeAllPointsFromFace(eyeFace);
+      for (Vertex vtx = vtxNext; vtx != null; vtx = vtxNext) {
+        vtxNext = vtx.next;
+        claimPoint(vtx, faces);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Assigns a vertex to the visible face that it is farthest above, if there is one.
+   *
+   * @param vtx        the vertex to assign
+   * @param candidates the faces to consider
+   */
+  private void claimPoint(Vertex vtx, Iterable<Face> candidates) {
+    double maxDist = tolerance;
+    Face maxFace = null;
+    for (Face face : candidates) {
+      if (face.mark == Face.VISIBLE) {
+        double dist = face.distanceToPlane(vtx.pnt);
+        if (dist > maxDist) {
+          maxDist = dist;
+          maxFace = face;
+        }
+      }
+    }
+    if (maxFace != null) {
+      addPointToFace(vtx, maxFace);
     }
   }
 
@@ -1185,20 +1256,150 @@ public class QuickHull3D {
   /**
    * Builds the full convex hull by repeatedly selecting and adding extreme points
    * until no outside points remain; then reindexes faces and vertices.
+   * <p>
+   * Points that are almost degenerate can lead to thin faces, whose normals are not accurate, and then
+   * to an incorrect hull. In this case, the hull is built again using a larger tolerance. An explicit
+   * tolerance is never changed.
+   *
+   * @throws IllegalArgumentException if the points appear to be coincident, colinear, or coplanar, or
+   *                                  if a coordinate is not finite
+   * @throws InternalErrorException   if a correct hull could not be built
    */
   protected void buildHull() {
+    computeMaxAndMin();
+    double roundOff = tolerance;
+    while (true) {
+      try {
+        addAllPoints();
+        reindexFacesAndVertices();
+        checkTopology();
+        if (explicitTolerance == AUTOMATIC_TOLERANCE) {
+          checkExtent();
+          if (hasThinFaces) {
+            checkPoints(roundOff);
+          }
+        }
+        break;
+      } catch (InternalErrorException e) {
+        faces.clear();
+        claimed.clear();
+        numFaces = 0;
+        numVertices = 0;
+        if (explicitTolerance != AUTOMATIC_TOLERANCE || 10.0 * tolerance > MAX_RELATIVE_TOLERANCE * charLength) {
+          throw e;
+        }
+        tolerance *= 10.0;
+        logger.fine("Trying a tolerance of " + tolerance + " due to: " + e.getMessage());
+        for (int i = 0; i < numPoints; i++) {
+          pointBuffer[i].index = i;
+        }
+      }
+    }
+    logger.fine("hull done");
+  }
+
+  /**
+   * Creates the initial simplex and then adds points until no outside points remain.
+   */
+  private void addAllPoints() {
     int cnt = 0;
     Vertex eyeVtx;
-
-    computeMaxAndMin();
+    hasThinFaces = false;
     createInitialSimplex();
+    for (Face face : faces) {
+      hasThinFaces |= isThin(face);
+    }
     while ((eyeVtx = nextPointToAdd()) != null) {
       addPointToHull(eyeVtx);
       cnt++;
       logger.fine("iteration " + cnt + " done");
     }
-    reindexFacesAndVertices();
-    logger.fine("hull done");
+  }
+
+  /**
+   * Computes the height of a face relative to its longest edge. The normal of a face is not accurate
+   * if its height is small.
+   *
+   * @param face the face to consider
+   * @return the area of the face (as defined by {@link Face#computeNormal}) divided by its longest edge
+   */
+  private static double getHeight(Face face) {
+    double maxLengthSquared = 0.0;
+    HalfEdge he = face.he0;
+    do {
+      maxLengthSquared = Math.max(maxLengthSquared, he.lengthSquared());
+      he = he.next;
+    } while (he != face.he0);
+    return face.area / Math.sqrt(maxLengthSquared);
+  }
+
+  /**
+   * Checks if a face is thin.
+   *
+   * @param face the face to check
+   * @return true if the height of the face is small compared to the size of the point set
+   */
+  private boolean isThin(Face face) {
+    return !(getHeight(face) > THIN_FACE * charLength);
+  }
+
+  /**
+   * Checks that the faces form a closed surface that satisfies the Euler formula.
+   *
+   * @throws InternalErrorException if they do not
+   */
+  private void checkTopology() {
+    int numHalfEdges = 0;
+    for (Face face : faces) {
+      face.checkConsistency();
+      numHalfEdges += face.numVertices();
+    }
+    if (numVertices < 4 || numFaces < 4 || 2 * (numVertices + numFaces - 2) != numHalfEdges) {
+      throw new InternalErrorException("hull with " + numVertices + " vertices, " + numFaces + " faces and "
+          + numHalfEdges + " half edges is not closed");
+    }
+  }
+
+  /**
+   * Checks that the hull has the same extent along each axis as the points. This finds missing ends if
+   * the points are almost colinear, because the ends of a needle are close to the planes of its faces.
+   *
+   * @throws InternalErrorException if an extreme point is missing
+   */
+  private void checkExtent() {
+    double limit = Math.max(10.0 * tolerance, MAX_RELATIVE_TOLERANCE * charLength);
+    for (int k = 0; k < 3; k++) {
+      double max = Double.NEGATIVE_INFINITY;
+      double min = Double.POSITIVE_INFINITY;
+      for (int i = 0; i < numVertices; i++) {
+        double value = pointBuffer[vertexPointIndices[i]].pnt.get(k);
+        max = Math.max(max, value);
+        min = Math.min(min, value);
+      }
+      if (maxVtxs[k].pnt.get(k) - max > limit || min - minVtxs[k].pnt.get(k) > limit) {
+        throw new InternalErrorException("the hull does not include the extreme points along axis " + k);
+      }
+    }
+  }
+
+  /**
+   * Checks that no point is above a face by more than the accuracy of its plane.
+   *
+   * @param roundOff the round-off error of a distance to an accurate plane
+   * @throws InternalErrorException if a point is outside the hull
+   */
+  private void checkPoints(double roundOff) {
+    double limit = Math.max(10.0 * tolerance, MAX_RELATIVE_TOLERANCE * charLength);
+    for (Face face : faces) {
+      double faceLimit = Math.max(limit, roundOff * charLength / getHeight(face));
+      for (int i = 0; i < numPoints; i++) {
+        double dist = face.distanceToPlane(pointBuffer[i].pnt);
+        // This is also true if the normal is not defined (NaN).
+        if (!(dist <= faceLimit)) {
+          throw new InternalErrorException("point " + i + " is " + dist + " above face " + face.getVertexString());
+        }
+      }
+    }
   }
 
   /**
@@ -1330,7 +1531,8 @@ public class QuickHull3D {
    * than 10 times <i>tol</i>.
    * <p>
    * If the hull has been {@link #triangulate triangulated}, then this routine
-   * may fail if some of the resulting triangles are very small or thin.
+   * may fail if some of the resulting triangles are very small or thin. For the same reason, it may
+   * fail for a correct hull if some of the input points are separated by about <i>tol</i>.
    *
    * @param ps  print stream for diagnostic messages; may be set to
    *            <code>null</code> if no messages are desired.
@@ -1344,7 +1546,7 @@ public class QuickHull3D {
     double dist;
     double pointTol = 10 * tol;
 
-    if (!checkFaces(tolerance, ps)) {
+    if (!checkFaces(tol, ps)) {
       return false;
     }
 

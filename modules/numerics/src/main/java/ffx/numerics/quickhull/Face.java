@@ -37,6 +37,9 @@
 // ******************************************************************************
 package ffx.numerics.quickhull;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * Basic triangular face used to form the hull.
  * <p>
@@ -351,16 +354,15 @@ public class Face {
    * @return string listing the vertex indices in CCW order
    */
   public String getVertexString() {
-    StringBuilder s = null;
-    HalfEdge he = he0;
-    do {
-      if (s == null) {
-        s = new StringBuilder("" + he.head().index);
-      } else {
-        s.append(" ").append(he.head().index);
+    StringBuilder s = new StringBuilder();
+    // The edges of a face that was merged into another one may not lead back to the first edge.
+    Set<HalfEdge> visited = new HashSet<>();
+    for (HalfEdge he = he0; he != null && visited.add(he); he = he.next) {
+      if (!s.isEmpty()) {
+        s.append(" ");
       }
-      he = he.next;
-    } while (he != he0);
+      s.append(he.head().index);
+    }
     return s.toString();
   }
 
@@ -371,7 +373,8 @@ public class Face {
    *
    * @param hedgeAdj the half-edge along which to merge with the adjacent face
    * @param discarded an output array to collect faces that are deleted by the merge
-   * @return the number of faces recorded in discarded (0, 1, or 2)
+   * @return the number of faces recorded in discarded (1, 2, or 3)
+   * @throws InternalErrorException if the faces share all of their edges, i.e., the hull is flat
    */
   public int mergeAdjacentFace(HalfEdge hedgeAdj, Face[] discarded) {
     Face oppFace = hedgeAdj.oppositeFace();
@@ -390,6 +393,9 @@ public class Face {
     while (hedgeAdjPrev.oppositeFace() == oppFace) {
       hedgeAdjPrev = hedgeAdjPrev.prev;
       hedgeOppNext = hedgeOppNext.next;
+      if (hedgeAdjPrev == hedgeAdj) {
+        throw new InternalErrorException("only two faces remain: " + getVertexString() + " and " + oppFace.getVertexString());
+      }
     }
 
     while (hedgeAdjNext.oppositeFace() == oppFace) {
