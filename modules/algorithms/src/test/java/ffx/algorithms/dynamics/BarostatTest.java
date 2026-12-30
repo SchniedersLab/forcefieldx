@@ -216,7 +216,9 @@ public class BarostatTest extends AlgorithmsTest {
   }
 
   /**
-   * Write a water box without any interactions.
+   * Write a water box without any interactions. The volume of an ideal gas can become very small, and the
+   * number of replicated cells is proportional to the cube of the cutoff. A short cutoff keeps this number,
+   * and the memory it needs, small.
    *
    * @param name       The base file name.
    * @param properties Additional properties.
@@ -228,7 +230,8 @@ public class BarostatTest extends AlgorithmsTest {
     Path file = directory.resolve(name + ".xyz");
     Files.copy(Path.of(getResourcePath("watertiny.xyz")), file);
     Files.writeString(directory.resolve(name + ".properties"), "forcefield amoeba-water-2003\na-axis 9.3215\n"
-        + "bondterm false\nangleterm false\nureyterm false\nvdwterm false\nmpoleterm false\n" + properties);
+        + "bondterm false\nangleterm false\nureyterm false\nvdwterm false\nmpoleterm false\n"
+        + "vdw-cutoff 1.0\nlist-buffer 0.0\n" + properties);
     return file.toString();
   }
 
