@@ -37,10 +37,10 @@
 // ******************************************************************************
 package ffx.numerics.special;
 
+import static java.lang.Math.fma;
 import static org.apache.commons.math3.util.FastMath.PI;
 import static org.apache.commons.math3.util.FastMath.abs;
 import static org.apache.commons.math3.util.FastMath.exp;
-import static org.apache.commons.math3.util.FastMath.floor;
 import static org.apache.commons.math3.util.FastMath.sqrt;
 
 /**
@@ -79,11 +79,6 @@ public class Erf {
   private static final double sqrtPI = 1.0 / sqrt(PI);
 
   /**
-   * One-sixteenth (1/16), used in the computation of exp(-y*y) for large y.
-   */
-  private static final double oneSixteenth = 1.0 / 16.0;
-
-  /**
    * The threshold value that determines which approximation formula to use.
    * For |x| <= thresh, a direct approximation of erf(x) is used.
    * For |x| > thresh, the complementary error function erfc(x) is computed first.
@@ -94,7 +89,7 @@ public class Erf {
    * The xSmall argument below which erf(x) may be represented by 2*x/sqrt(pi) and above which x*x won't underflow.
    * <p>
    * A conservative value is the largest machine number X such that 1.0 + X = 1.0 to machine precision.
-   * This is approximately the square root of the double precision machine epsilon.
+   * This is approximately half of the double precision machine epsilon.
    */
   private static final double xSmall = 1.11e-16;
 
@@ -186,7 +181,7 @@ public class Erf {
    * <ul>
    *   <li>For |x| <= 0.46875: Direct rational approximation of erf(x)</li>
    *   <li>For 0.46875 < |x| <= 4.0: Rational approximation of erfc(x)</li>
-   *   <li>For |x| > 4.0: Continued fraction approximation of erfc(x)</li>
+   *   <li>For |x| > 4.0: Rational approximation of erfc(x) in terms of 1/x^2</li>
    * </ul>
    *
    * @param x    the value to evaluate erf or erfc at.
@@ -267,13 +262,8 @@ public class Erf {
       // Final term and calculation
       result = (xNum + 1.23033935479799725e3) / (xDen + 1.23033935480374942e3);
 
-      // Compute exp(-y*y) efficiently for large y
-      // Break y into integer and fractional parts to avoid overflow
-      double ysq = floor(16.0 * y) * oneSixteenth;  // Integer part divided by 16
-      double del = (y - ysq) * (y + ysq);              // Compute remainder using difference of squares
-
       // Multiply by exp(-y*y) to get erfc(y)
-      result = exp(-ysq * ysq - del) * result;
+      result = expMinusSquare(y) * result;
       if (!mode) {
         result = 1.0 - result;
         if (x < 0.0) {
@@ -284,7 +274,6 @@ public class Erf {
       }
     } else {
       // Get complementary error function for |x| greater than 4.0.
-      // For large |x|, we use a continued fraction approximation for erfc
       if (y < xBig) {
         // For very large y, erfc(y) approaches 0, but we need to compute it accurately
         // Use a rational approximation in 1/y and 1/y^2
@@ -316,13 +305,8 @@ public class Erf {
         // Complete the calculation of erfc(y)
         result = (sqrtPI - result) * iy;
 
-        // Compute exp(-y*y) efficiently for large y
-        // Break y into integer and fractional parts to avoid overflow
-        ysq = floor(16.0 * y) * oneSixteenth;  // Integer part divided by 16
-        double del = (y - ysq) * (y + ysq);       // Compute remainder using difference of squares
-
         // Multiply by exp(-y*y) to get erfc(y)
-        result = exp(-ysq * ysq - del) * result;
+        result = expMinusSquare(y) * result;
       }
       // For y >= xBig, erfc(y) is effectively 0 in double precision
       // result is already initialized to 0.0
@@ -343,5 +327,21 @@ public class Erf {
       }
     }
     return result;
+  }
+
+  /**
+   * Evaluate exp(-y*y) to machine precision.
+   * <p>
+   * The rounding error of y*y is multiplied by up to y*y if it is ignored. Here, it is computed exactly
+   * using a fused multiply-add, and then included to first order.
+   *
+   * @param y the value to evaluate exp(-y*y) at.
+   * @return exp(-y*y)
+   */
+  private static double expMinusSquare(final double y) {
+    double ysq = y * y;
+    double error = fma(y, y, -ysq);
+    double result = exp(-ysq);
+    return result - result * error;
   }
 }

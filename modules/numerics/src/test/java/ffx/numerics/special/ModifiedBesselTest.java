@@ -149,19 +149,71 @@ public class ModifiedBesselTest extends FFXTest {
     nanResult = ModifiedBessel.i1(Double.NaN);
     Assert.assertTrue("i1(NaN) should be NaN", Double.isNaN(nanResult));
 
-    // Test Infinity
-    // Based on the actual behavior of the ModifiedBessel class, it returns 0.0 for Infinity inputs
-    double infResult = ModifiedBessel.i0(Double.POSITIVE_INFINITY);
-    Assert.assertEquals("i0(Infinity) should be 0.0", 0.0, infResult, 0.0);
+    nanResult = ModifiedBessel.i1OverI0(Double.NaN);
+    Assert.assertTrue("i1OverI0(NaN) should be NaN", Double.isNaN(nanResult));
 
-    infResult = ModifiedBessel.i0(Double.NEGATIVE_INFINITY);
-    Assert.assertEquals("i0(-Infinity) should be 0.0", 0.0, infResult, 0.0);
+    nanResult = ModifiedBessel.lnI0(Double.NaN);
+    Assert.assertTrue("lnI0(NaN) should be NaN", Double.isNaN(nanResult));
 
-    infResult = ModifiedBessel.i1(Double.POSITIVE_INFINITY);
-    Assert.assertEquals("i1(Infinity) should be 0.0", 0.0, infResult, 0.0);
+    // Test infinity, and values where i0 and i1 are larger than the largest double.
+    double inf = Double.POSITIVE_INFINITY;
+    for (double large : new double[] {714.0, 1.0e5, Double.MAX_VALUE, inf}) {
+      Assert.assertEquals("i0(" + large + ")", inf, ModifiedBessel.i0(large), 0.0);
+      Assert.assertEquals("i0(-" + large + ")", inf, ModifiedBessel.i0(-large), 0.0);
+      Assert.assertEquals("i1(" + large + ")", inf, ModifiedBessel.i1(large), 0.0);
+      Assert.assertEquals("i1(-" + large + ")", -inf, ModifiedBessel.i1(-large), 0.0);
+    }
+    Assert.assertEquals("i1OverI0(Infinity)", 1.0, ModifiedBessel.i1OverI0(inf), 0.0);
+    Assert.assertEquals("i1OverI0(-Infinity)", -1.0, ModifiedBessel.i1OverI0(-inf), 0.0);
+    Assert.assertEquals("lnI0(Infinity)", inf, ModifiedBessel.lnI0(inf), 0.0);
+    Assert.assertEquals("lnI0(-Infinity)", inf, ModifiedBessel.lnI0(-inf), 0.0);
+  }
 
-    infResult = ModifiedBessel.i1(Double.NEGATIVE_INFINITY);
-    Assert.assertEquals("i1(-Infinity) should be 0.0", 0.0, infResult, 0.0);
+  /**
+   * Test i0 and i1 up to the largest double. The expected values were computed using mpmath with 40
+   * digits.
+   */
+  @Test
+  public void testLargeValues() {
+    double[][] expectedValues = {
+        {300.0, 4.4758473679350521181e+128, 4.4683813850369544139e+128},
+        {708.9, 1.1144290692574646485e+306, 1.1136427646740409723e+306},
+        {709.1, 1.3609747006954353296e+306, 1.3600147125389479732e+306},
+        {713.9, 1.6481551866951378088e+308, 1.6470004499232343763e+308}
+    };
+    for (double[] value : expectedValues) {
+      double large = value[0];
+      Assert.assertEquals("i0(" + large + ")", 1.0, ModifiedBessel.i0(large) / value[1], tolerance);
+      Assert.assertEquals("i0(-" + large + ")", 1.0, ModifiedBessel.i0(-large) / value[1], tolerance);
+      Assert.assertEquals("i1(" + large + ")", 1.0, ModifiedBessel.i1(large) / value[2], tolerance);
+      Assert.assertEquals("i1(-" + large + ")", -1.0, ModifiedBessel.i1(-large) / value[2], tolerance);
+    }
+  }
+
+  /**
+   * Test lnI0 and i1OverI0, including arguments where i0 and i1 are larger than the largest double. The
+   * expected values were computed using mpmath with 40 digits.
+   */
+  @Test
+  public void testLogAndRatio() {
+    double[][] expectedValues = {
+        {0.5, 6.1549719185481303941e-2, 2.4249961258080194535e-1},
+        {8.0, 6.0581042554278139454, 9.352354935294386053e-1},
+        {8.1, 6.1516695908948127295, 9.3606760593965399389e-1},
+        {713.9, 7.0969586523590388961e+2, 9.9929937618664484042e-1},
+        {714.5, 7.1029544503823152052e+2, 9.9929996474050968331e-1},
+        {5000.0, 4.9948224898735877295e+3, 9.9989999499899968737e-1},
+        {1.0e6, 9.9999217330631281325e+5, 9.9999949999987499987e-1}
+    };
+    for (double[] value : expectedValues) {
+      double arg = value[0];
+      // The absolute error of lnI0 is constant for small arguments.
+      double lnTolerance = tolerance * Math.max(1.0, value[1]);
+      Assert.assertEquals("lnI0(" + arg + ")", value[1], ModifiedBessel.lnI0(arg), lnTolerance);
+      Assert.assertEquals("lnI0(-" + arg + ")", value[1], ModifiedBessel.lnI0(-arg), lnTolerance);
+      Assert.assertEquals("i1OverI0(" + arg + ")", value[2], ModifiedBessel.i1OverI0(arg), tolerance);
+      Assert.assertEquals("i1OverI0(-" + arg + ")", -value[2], ModifiedBessel.i1OverI0(-arg), tolerance);
+    }
   }
 
   /**
@@ -185,5 +237,4 @@ public class ModifiedBesselTest extends FFXTest {
     double testTolerance = 1e-13;
     Assert.assertEquals("lnI0(" + x + ")", expected, actual, testTolerance);
   }
-
 }

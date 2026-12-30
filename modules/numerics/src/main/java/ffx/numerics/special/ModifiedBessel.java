@@ -197,6 +197,9 @@ public class ModifiedBessel {
    * <p>
    * The function is defined as i0(x) = J0( ix ). The range is partitioned into the two intervals
    * [0,8] and (8, infinity). Chebyshev polynomial expansions are used in each interval.
+   * <p>
+   * The result is infinite for |x| larger than approximately 713.98. Use {@link #lnI0(double)} or
+   * {@link #i1OverI0(double)} to avoid overflow.
    *
    * @param x input parameter
    * @return i0(x)
@@ -207,19 +210,16 @@ public class ModifiedBessel {
       return Double.NaN;
     }
     if (Double.isInfinite(x)) {
-      return 0.0;
+      return Double.POSITIVE_INFINITY;
     }
 
-    double y;
-    if (x < 0) {
-      x = -x;
-    }
+    x = abs(x);
     if (x <= 8.0) {
-      y = (x * 0.5) - 2.0;
-      return (eToThe(x) * evaluateChebyshev(y, A_i0, 30));
+      double y = (x * 0.5) - 2.0;
+      return exp(x) * evaluateChebyshev(y, A_i0, 30);
     }
     double ix = 1.0 / x;
-    return (eToThe(x) * evaluateChebyshev(32.0 * ix - 2.0, B_i0, 25) * sqrt(ix));
+    return timesExp(evaluateChebyshev(32.0 * ix - 2.0, B_i0, 25) * sqrt(ix), x);
   }
 
   /**
@@ -227,6 +227,9 @@ public class ModifiedBessel {
    * <p>
    * The function is defined as i1(x) = -i j1( ix ). The range is partitioned into the two intervals
    * [0,8] and (8, infinity). Chebyshev polynomial expansions are employed in each interval.
+   * <p>
+   * The result is infinite for |x| larger than approximately 713.98. Use {@link #i1OverI0(double)} to
+   * avoid overflow.
    *
    * @param x input parameter.
    * @return i1(x).
@@ -237,30 +240,25 @@ public class ModifiedBessel {
       return Double.NaN;
     }
     if (Double.isInfinite(x)) {
-      return 0.0;
+      return x;
     }
 
-    double y, z;
-
-    z = abs(x);
+    double z = abs(x);
     if (z <= 8.0) {
-      y = (z * 0.5) - 2.0;
-      z = evaluateChebyshev(y, A_i1, 29) * z * eToThe(z);
+      double y = (z * 0.5) - 2.0;
+      z = evaluateChebyshev(y, A_i1, 29) * z * exp(z);
     } else {
       double iz = 1.0 / z;
-      z = eToThe(z) * evaluateChebyshev(32.0 * iz - 2.0, B_i1, 25) * sqrt(iz);
+      z = timesExp(evaluateChebyshev(32.0 * iz - 2.0, B_i1, 25) * sqrt(iz), z);
     }
-    if (x < 0.0) {
-      z = -z;
-    }
-    return (z);
+    return (x < 0.0) ? -z : z;
   }
 
   /**
    * Compute the ratio of i1(x) to i0(x).
    * <p>
-   * This implementation avoids redundant calculations by computing both i1(x) and i0(x)
-   * efficiently for different ranges of x.
+   * The factors exp(x) and 1/sqrt(x) of i1(x) and i0(x) cancel, so there is no overflow for large x. The
+   * ratio approaches 1 (or -1) as x approaches infinity (or -infinity).
    *
    * @param x input parameter
    * @return i1(x) / i0(x)
@@ -271,35 +269,17 @@ public class ModifiedBessel {
       return Double.NaN;
     }
     if (Double.isInfinite(x)) {
-      return 0.0; // Both i1(±∞) and i0(±∞) are 0, but i1/i0 approaches 0 as x approaches ±∞
-    }
-    if (x == 0.0) {
-      return 0.0; // i1(0) = 0, i0(0) = 1
-    }
-
-    // For small values, use the direct calculation to avoid precision loss
-    if (abs(x) < 1.0) {
-      return i1(x) / i0(x);
+      return x > 0.0 ? 1.0 : -1.0;
     }
 
     double absX = abs(x);
     double result;
-
     if (absX <= 8.0) {
-      // For moderate values, calculate both functions with shared operations
       double y = (absX * 0.5) - 2.0;
-      double expX = eToThe(absX);
-      double i0Val = expX * evaluateChebyshev(y, A_i0, 30);
-      double i1Val = evaluateChebyshev(y, A_i1, 29) * absX * expX;
-      result = i1Val / i0Val;
+      result = absX * evaluateChebyshev(y, A_i1, 29) / evaluateChebyshev(y, A_i0, 30);
     } else {
-      // For large values, use the asymptotic behavior
-      double ix = 1.0 / absX;
-      double expX = eToThe(absX);
-      double sqrtIx = sqrt(ix);
-      double i0Val = expX * evaluateChebyshev(32.0 * ix - 2.0, B_i0, 25) * sqrtIx;
-      double i1Val = expX * evaluateChebyshev(32.0 * ix - 2.0, B_i1, 25) * sqrtIx;
-      result = i1Val / i0Val;
+      double y = 32.0 / absX - 2.0;
+      result = evaluateChebyshev(y, B_i1, 25) / evaluateChebyshev(y, B_i0, 25);
     }
 
     // Adjust sign for negative x
@@ -311,6 +291,8 @@ public class ModifiedBessel {
    * <p>
    * This implementation computes log(i0(x)) directly to avoid overflow for large x values.
    * For large x, i0(x) ~ exp(x)/sqrt(2*pi*x), so log(i0(x)) ~ x - 0.5*log(2*pi*x).
+   * <p>
+   * For small x, the absolute error is approximately 1.0e-15.
    *
    * @param x input parameter.
    * @return the natural log(i0(x)).
@@ -321,36 +303,23 @@ public class ModifiedBessel {
       return Double.NaN;
     }
     if (Double.isInfinite(x)) {
-      return Double.NEGATIVE_INFINITY; // log(0) = -∞
+      return Double.POSITIVE_INFINITY;
     }
 
-    // For small values, use the direct calculation to avoid precision loss
-    if (abs(x) <= 8.0) {
-      double i0Val = i0(x);
-      // Avoid log(0) which would return -Infinity
-      return i0Val > 0.0 ? log(i0Val) : Double.NEGATIVE_INFINITY;
-    }
-
-    // For large values, use asymptotic formula to avoid overflow
     double absX = abs(x);
-    double ix = 1.0 / absX;
-
-    // Compute log(i0(x)) directly using the asymptotic formula
-    // log(i0(x)) = x + log(evaluateChebyshev(...) * sqrt(ix))
-    double chebyshevTerm = evaluateChebyshev(32.0 * ix - 2.0, B_i0, 25);
-
-    // Handle potential underflow in the Chebyshev evaluation
-    if (chebyshevTerm <= 0.0) {
-      return absX; // Fallback to the dominant term
+    if (absX <= 8.0) {
+      return log(i0(absX));
     }
 
-    return absX + log(chebyshevTerm * sqrt(ix));
+    // For large values, avoid overflow using log(i0(x)) = x + log(exp(-x) * i0(x))
+    double ix = 1.0 / absX;
+    return absX + log(evaluateChebyshev(32.0 * ix - 2.0, B_i0, 25) * sqrt(ix));
   }
 
   /**
    * Evaluates Chebyshev polynomials (first kind) at x/2.
    * <p>
-   * NOTE: Argument x must first be transformed to the interval (-1,1).
+   * NOTE: Argument x must first be transformed to the interval [-2,2].
    * <p>
    * NOTE: Coefficients are in reverse; zero-order term is last.
    *
@@ -379,35 +348,19 @@ public class ModifiedBessel {
   }
 
   /**
-   * Computes exp(x) with protection against overflow and underflow.
+   * Compute factor * exp(x) for a factor less than 1.0.
    * <p>
-   * Returns Double.MAX_VALUE in place of Double.POSITIVE_INFINITY and
-   * Double.MIN_VALUE in place of Double.NEGATIVE_INFINITY. This prevents
-   * arithmetic operations from generating NaN results when overflow occurs.
+   * The exponential is applied in two steps, because exp(x) may overflow although the product does not.
    *
-   * @param x input parameter
-   * @return exp(x) with overflow/underflow protection
+   * @param factor the factor.
+   * @param x      the exponent.
+   * @return factor * exp(x), or infinity if the product is larger than the largest double.
    */
-  private static double eToThe(double x) {
-    // Handle NaN input
-    if (Double.isNaN(x)) {
-      return Double.NaN;
+  private static double timesExp(double factor, double x) {
+    if (x < 709.0) {
+      return factor * exp(x);
     }
-
-    // Handle extreme values directly to avoid unnecessary computation
-    if (x > 709.0) { // Approximate threshold where exp(x) overflows to Infinity
-      return Double.MAX_VALUE;
-    }
-    if (x < -745.0) { // Approximate threshold where exp(x) underflows to 0
-      return Double.MIN_VALUE;
-    }
-
-    double res = exp(x);
-    if (res == Double.POSITIVE_INFINITY) {
-      return Double.MAX_VALUE;
-    } else if (res == Double.NEGATIVE_INFINITY || res == 0.0) {
-      return Double.MIN_VALUE;
-    }
-    return res;
+    double half = exp(0.5 * x);
+    return factor * half * half;
   }
 }

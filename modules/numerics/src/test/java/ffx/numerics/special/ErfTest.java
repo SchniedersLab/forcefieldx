@@ -160,4 +160,27 @@ public class ErfTest extends FFXTest {
     Assert.assertEquals("erfc(-Infinity) should be 2.0", 2.0, negInfResult, 0.0);
   }
 
+  /**
+   * The relative error of erfc must be small for any argument, although erfc approaches 0. The expected
+   * values were computed using mpmath with 40 digits.
+   */
+  @Test
+  public void testErfcRelativeError() {
+    double[][] expectedValues = {
+        {0.47, 5.0625494911391788759e-1},
+        {1.0, 1.5729920705028513066e-1},
+        {3.3, 3.0577097964381651988e-6},
+        {4.0, 1.5417257900280018852e-8},
+        {4.1, 6.7000276540849184417e-9},
+        {5.9, 7.1904097835504777249e-17},
+        {10.0, 2.088487583762544757e-45},
+        {15.7, 3.2018577446765818612e-109},
+        {23.5154, 1.6830922209350880117e-242},
+        {26.5, 2.2109076642637342759e-307}
+    };
+    for (double[] value : expectedValues) {
+      double actual = Erf.erfc(value[0]);
+      Assert.assertEquals("erfc(" + value[0] + ")", 1.0, actual / value[1], tolerance);
+    }
+  }
 }
