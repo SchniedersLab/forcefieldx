@@ -84,8 +84,8 @@ public class SwitchFunctionTest extends FFXTest {
     assertEquals(
         "Default multiplicative switch zero bound != 0.0", 0.0, sf.getZeroBound(), ULP_ZERO_2);
     assertEquals("Default power-switch one bound != 1.0", 1.0, sf.getOneBound(), ULP_ONE_2);
-    assertFalse("Power switches are not constant outside the bounds.", sf.constantOutsideBounds());
-    assertFalse("Power switches are not valid outside the bounds.", sf.validOutsideBounds());
+    assertTrue("Multiplicative switches are constant outside the bounds.", sf.constantOutsideBounds());
+    assertTrue("Multiplicative switches are valid outside the bounds.", sf.validOutsideBounds());
     assertEquals(
         "Default power-switch max-zero-derivative should return 2",
         2,

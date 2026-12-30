@@ -44,7 +44,11 @@ import static org.junit.Assert.assertTrue;
 
 import ffx.crystal.Crystal;
 import ffx.crystal.CrystalPotential.FractionalMode;
+import ffx.numerics.switching.LinearDerivativeSwitch;
+import ffx.numerics.switching.MultiplicativeSwitch;
 import ffx.numerics.switching.PowerSwitch;
+import ffx.numerics.switching.SquaredTrigSwitch;
+import ffx.numerics.switching.UnivariateSwitchingFunction;
 import ffx.potential.utils.PotentialTest;
 import ffx.potential.utils.PotentialsUtils;
 import org.junit.Test;
@@ -126,5 +130,34 @@ public class DualTopologyEnergyTest extends PotentialTest {
     }
     assertTrue(moved > 0.01);
     dualTopologyEnergy.destroy();
+  }
+
+  /**
+   * The slope is only reported to be zero at the ends if it is zero at both of them.
+   */
+  @Test
+  public void testSlopeAtEnds() {
+    PotentialsUtils utils = new PotentialsUtils();
+    MolecularAssembly assembly1 = utils.openQuietly(getResourcePath("watertiny.xyz"));
+    MolecularAssembly assembly2 = utils.openQuietly(getResourcePath("watertiny.xyz"));
+    UnivariateSwitchingFunction[] functions = {new PowerSwitch(), new PowerSwitch(1.0, 2.0),
+        new PowerSwitch(1.0, 4.0), new LinearDerivativeSwitch(), new SquaredTrigSwitch(false),
+        new MultiplicativeSwitch(1.0, 0.0)};
+    boolean[] zeroAtEnds = {false, false, false, false, true, true};
+    for (int i = 0; i < functions.length; i++) {
+      DualTopologyEnergy energy = new DualTopologyEnergy(assembly1, assembly2, functions[i]);
+      assertEquals(functions[i].toString(), zeroAtEnds[i], energy.dEdLZeroAtEnds());
+      if (zeroAtEnds[i]) {
+        int n = energy.getNumberOfVariables();
+        double[] x = energy.getCoordinates(new double[n]);
+        for (double lambda : new double[] {0.0, 1.0}) {
+          energy.setLambda(lambda);
+          energy.energyAndGradient(x, new double[n]);
+          assertEquals(functions[i].toString(), 0.0, energy.getdEdL(), 1.0e-10);
+        }
+      }
+    }
+    assembly1.destroy();
+    assembly2.destroy();
   }
 }

@@ -41,7 +41,8 @@ import ffx.numerics.func1d.UnivariateDiffFunction;
 
 /**
  * A UnivariateSwitchingFunction describes a function of a single value (often lambda), where f(lb) =
- * 0, f(ub) = 1, and df(x)/dx &gt;= 0 for all x lb-ub.
+ * 0, f(ub) = 1, and df(x)/dx &gt;= 0 for all x lb-ub. Functions that go from one to zero are supported
+ * as well, and have a zero bound that is greater than their one bound.
  *
  * <p>Additionally, it's often useful for switching functions to have zero first and second
  * derivatives at the lower and upper bound.

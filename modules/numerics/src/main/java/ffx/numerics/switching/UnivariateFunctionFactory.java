@@ -68,12 +68,27 @@ public class UnivariateFunctionFactory {
   }
 
   /**
-   * Parse an array of Strings describing a univariate switching function.
+   * Parse an array of Strings describing a univariate switching function. The name is not case
+   * sensitive, and dashes and underscores are ignored. Parameters are optional:
+   *
+   * <ul>
+   *   <li>BELL [midpoint] [width], by default 0.5 and 1.0
+   *   <li>CONSTANT
+   *   <li>LINEARDERIVATIVE
+   *   <li>MULTIPLICATIVE [x0 x1], where f(x0)=0 and f(x1)=1, by default 0.0 and 1.0
+   *   <li>POWER [beta] [a] for (a*x)^beta, by default 1.0 and 1.0
+   *   <li>LINEAR [a], QUADRATIC [a] and CUBIC [a], by default 1.0
+   *   <li>TRIG [cosine] [a] for sin^2(a*x) or, if cosine is true, cos^2(a*x), by default false and
+   *       pi/2
+   * </ul>
    *
    * @param toks Descriptive Strings.
    * @return A parsed univariate switching function.
    */
   public static UnivariateSwitchingFunction parseUSF(String[] toks) {
+    if (toks.length == 0) {
+      throw new IllegalArgumentException(" No univariate switching function was specified!");
+    }
     String selectionString = toks[0].toUpperCase()
         .replaceAll("-", "")
         .replaceAll("_", "")
@@ -96,18 +111,21 @@ public class UnivariateFunctionFactory {
 
   private static BellCurveSwitch parseBell(String[] toks) {
     double midpoint = 0.5;
-    if (toks.length > 2) {
+    if (toks.length > 1) {
       midpoint = parseDouble(toks[1]);
     }
     double width = 1.0;
-    if (toks.length > 3) {
+    if (toks.length > 2) {
       width = parseDouble(toks[2]);
     }
     return new BellCurveSwitch(midpoint, width);
   }
 
   private static MultiplicativeSwitch parseMultiplicative(String[] toks) {
-    if (toks.length > 3) {
+    if (toks.length == 2) {
+      throw new IllegalArgumentException(
+          format(" The switching function %s needs either both bounds or none!", Arrays.toString(toks)));
+    } else if (toks.length > 2) {
       return new MultiplicativeSwitch(parseDouble(toks[2]), parseDouble(toks[1]));
     } else {
       return new MultiplicativeSwitch();

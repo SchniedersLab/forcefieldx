@@ -38,7 +38,6 @@
 package ffx.numerics.switching;
 
 import static java.lang.String.format;
-import static org.apache.commons.math3.util.FastMath.pow;
 
 /**
  * Implements a bell-shaped switching function by stitching together a pair of
@@ -51,7 +50,6 @@ import static org.apache.commons.math3.util.FastMath.pow;
 public class BellCurveSwitch implements UnivariateSwitchingFunction {
   private final double midpoint;
   private final double halfWidth;
-  private final double invWidth;
   private final UnivariateSwitchingFunction switchingFunction;
   private final UnivariateSwitchingFunction secondSwitchingFunction;
 
@@ -73,12 +71,13 @@ public class BellCurveSwitch implements UnivariateSwitchingFunction {
    * Construct a bell curve (spliced 5-'th order Hermite splines).
    *
    * @param midpoint Midpoint of the curve.
-   * @param width Width of the curve, between the two zero points.
+   * @param width Width of the curve, between the two zero points, which must be positive.
    */
   public BellCurveSwitch(double midpoint, double width) {
+    if (!(width > 0)) {
+      throw new IllegalArgumentException(format(" The width must be > 0, was %g", width));
+    }
     this.midpoint = midpoint;
-    invWidth = 1.0 / width;
-
     halfWidth = 0.5 * width;
     switchingFunction = new MultiplicativeSwitch(midpoint, midpoint - halfWidth);
     secondSwitchingFunction = new MultiplicativeSwitch(midpoint, midpoint + halfWidth);
@@ -95,9 +94,9 @@ public class BellCurveSwitch implements UnivariateSwitchingFunction {
   @Override
   public double firstDerivative(double x) {
     if (x > midpoint) {
-      return invWidth * secondSwitchingFunction.firstDerivative(x);
+      return secondSwitchingFunction.firstDerivative(x);
     } else {
-      return invWidth * switchingFunction.firstDerivative(x);
+      return switchingFunction.firstDerivative(x);
     }
   }
 
@@ -109,13 +108,21 @@ public class BellCurveSwitch implements UnivariateSwitchingFunction {
         secondSwitchingFunction.getHighestOrderZeroDerivative());
   }
 
-  /** {@inheritDoc} */
+  /**
+   * The curve is one at its midpoint.
+   *
+   * @return The midpoint.
+   */
   @Override
   public double getOneBound() {
-    return midpoint + halfWidth;
+    return midpoint;
   }
 
-  /** {@inheritDoc} */
+  /**
+   * The curve is zero at both ends. This is the lower one.
+   *
+   * @return The lower end of the curve.
+   */
   @Override
   public double getZeroBound() {
     return midpoint - halfWidth;
@@ -124,21 +131,20 @@ public class BellCurveSwitch implements UnivariateSwitchingFunction {
   /** {@inheritDoc} */
   @Override
   public double nthDerivative(double x, int order) throws IllegalArgumentException {
-    double mult = pow(invWidth, order);
     if (x > midpoint) {
-      return mult * secondSwitchingFunction.nthDerivative(x, order);
+      return secondSwitchingFunction.nthDerivative(x, order);
     } else {
-      return mult * switchingFunction.nthDerivative(x, order);
+      return switchingFunction.nthDerivative(x, order);
     }
   }
 
-  /** {@inheritDoc}return max(cut, off); */
+  /** {@inheritDoc} */
   @Override
   public double secondDerivative(double x) {
     if (x > midpoint) {
-      return invWidth * invWidth * secondSwitchingFunction.secondDerivative(x);
+      return secondSwitchingFunction.secondDerivative(x);
     } else {
-      return invWidth * invWidth * switchingFunction.secondDerivative(x);
+      return switchingFunction.secondDerivative(x);
     }
   }
 

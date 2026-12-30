@@ -38,6 +38,7 @@
 package ffx.numerics.switching;
 
 import static java.lang.String.format;
+import static org.apache.commons.math3.util.FastMath.ceil;
 import static org.apache.commons.math3.util.FastMath.pow;
 
 /**
@@ -64,14 +65,14 @@ public class PowerSwitch implements UnivariateSwitchingFunction {
   /**
    * Constructor of the PowerSwitch.
    *
-   * @param a The upper bound of the switch is 1.0 / a.
-   * @param beta The power of the function f(x) = (ax)^beta,
+   * @param a The upper bound of the switch is 1.0 / a, where a must be positive.
+   * @param beta The power of the function f(x) = (ax)^beta, which must be positive.
    */
   public PowerSwitch(double a, double beta) {
-    if (a <= 0) {
+    if (!(a > 0)) {
       throw new IllegalArgumentException(" The constant a must be > 0");
     }
-    if (beta == 0) {
+    if (!(beta > 0)) {
       throw new IllegalArgumentException(" The exponent must be > 0 (preferably >= 1)");
     }
     this.a = a;
@@ -129,20 +130,18 @@ public class PowerSwitch implements UnivariateSwitchingFunction {
   }
 
   /**
-   * Power switch derivatives can be zero at the zero bound if the exponent is greater than the
-   * derivative order.
+   * Power switch derivatives are zero at the zero bound for all orders less than the exponent.
    *
    * @return the highest order zero derivative at zero bound
    */
   @Override
   public int highestOrderZeroDerivativeAtZeroBound() {
-    return beta >= 1 ? ((int) beta) - 1 : 0;
+    return (int) ceil(beta) - 1;
   }
 
   /** {@inheritDoc} */
   @Override
   public double nthDerivative(double x, int order) throws IllegalArgumentException {
-    x *= a;
     if (order < 1) {
       throw new IllegalArgumentException("Order must be >= 1");
     }
@@ -158,7 +157,7 @@ public class PowerSwitch implements UnivariateSwitchingFunction {
         if (orderDiff % 1.0 == 0 && orderDiff >= 1.0) {
           return 0.0;
         } else {
-          double val = pow(x, beta - order);
+          double val = pow(a * x, beta - order);
           for (int i = 0; i < order; i++) {
             val *= (beta - i) * a;
           }

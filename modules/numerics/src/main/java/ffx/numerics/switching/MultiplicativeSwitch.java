@@ -47,12 +47,17 @@ import static org.apache.commons.math3.util.FastMath.pow;
  * "b". They are found by solving a system of 6 equations, which define the boundary conditions of
  * the switch. <br> f(a) = 1 <br> f'(a) = f"(a) = 0 <br> f(b) = f'(b) = f"(b) = 0
  *
+ * <p>The methods of the UnivariateSwitchingFunction interface are constant beyond "a" and "b". The
+ * taper and dtaper methods evaluate the polynomial without checking that r is between them.
+ *
  * @author Michael J. Schnieders
  */
 public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
 
   private final double b;
   private final double a;
+  private final double lowerBound;
+  private final double upperBound;
   private final double c0;
   private final double c1;
   private final double c2;
@@ -65,18 +70,18 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
   private final double fiveC5;
 
   /**
-   * Constructs a MultiplicativeSwitch that starts at f(0)=1 and ends at f(1)=0. The switch smoothly
-   * interpolates from 1 to 0 across that range, with zero first and second derivatives at off and
-   * cut.
+   * Constructs a MultiplicativeSwitch that starts at f(0)=0 and ends at f(1)=1, like the defaults of
+   * the other switching functions. The switch smoothly interpolates from 0 to 1 across that range,
+   * with zero first and second derivatives at 0 and 1.
    */
   public MultiplicativeSwitch() {
-    this(0.0, 1.0);
+    this(1.0, 0.0);
   }
 
   /**
    * Constructs a MultiplicativeSwitch that starts at f(a)=1 and ends at f(b)=0. The switch smoothly
-   * interpolates from 1 to 0 across that range, with zero first and second derivatives at off and
-   * cut.
+   * interpolates from 1 to 0 across that range, with zero first and second derivatives at a and b.
+   * Either one can be the larger value.
    *
    * @param a f(a)=1
    * @param b f(b)=0
@@ -87,6 +92,8 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
     this.a = a;
     // f(b) = 0.0
     this.b = b;
+    lowerBound = min(a, b);
+    upperBound = max(a, b);
 
     double a2 = a * a;
     double b2 = b * b;
@@ -107,7 +114,7 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
   /** {@inheritDoc} */
   @Override
   public boolean constantOutsideBounds() {
-    return false;
+    return true;
   }
 
   /**
@@ -138,7 +145,7 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
   /** {@inheritDoc} */
   @Override
   public double firstDerivative(double x) {
-    return dtaper(x);
+    return isOutsideBounds(x) ? 0.0 : dtaper(x);
   }
 
   /** {@inheritDoc} */
@@ -150,20 +157,20 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
   /** {@inheritDoc} */
   @Override
   public double getOneBound() {
-    return max(a, b);
+    return a;
   }
 
   /**
-   * Get the value where the switch starts.
+   * Get the value where the switch ends, i.e. f(b)=0.
    *
-   * @return Switch start.
+   * @return Switch end.
    */
   public double getSwitchEnd() {
     return b;
   }
 
   /**
-   * Get the value where the switch starts.
+   * Get the value where the switch starts, i.e. f(a)=1.
    *
    * @return Switch start.
    */
@@ -174,7 +181,7 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
   /** {@inheritDoc} */
   @Override
   public double getZeroBound() {
-    return min(b, a);
+    return b;
   }
 
   /** {@inheritDoc} */
@@ -182,6 +189,9 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
   public double nthDerivative(double x, int order) throws IllegalArgumentException {
     if (order < 1) {
       throw new IllegalArgumentException("Order must be >= 1");
+    }
+    if (isOutsideBounds(x)) {
+      return 0.0;
     }
     switch (order) {
       case 1:
@@ -207,6 +217,9 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
   /** {@inheritDoc} */
   @Override
   public double secondDerivative(double x) {
+    if (isOutsideBounds(x)) {
+      return 0.0;
+    }
     double x2 = x * x;
     double val = 20.0 * c5 * x2 * x;
     val += 12.0 * c4 * x2;
@@ -260,12 +273,26 @@ public class MultiplicativeSwitch implements UnivariateSwitchingFunction {
   /** {@inheritDoc} */
   @Override
   public boolean validOutsideBounds() {
-    return false;
+    return true;
   }
 
   /** {@inheritDoc} */
   @Override
   public double valueAt(double x) throws IllegalArgumentException {
+    if (isOutsideBounds(x)) {
+      // The value is 1 beyond a and 0 beyond b.
+      return (x < lowerBound) == (a < b) ? 1.0 : 0.0;
+    }
     return taper(x);
+  }
+
+  /**
+   * Check if the switch is constant at x.
+   *
+   * @param x x
+   * @return true if x is not between a and b.
+   */
+  private boolean isOutsideBounds(double x) {
+    return x < lowerBound || x > upperBound;
   }
 }

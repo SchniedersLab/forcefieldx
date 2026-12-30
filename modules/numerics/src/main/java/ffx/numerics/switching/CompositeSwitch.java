@@ -39,9 +39,7 @@ package ffx.numerics.switching;
 
 import static java.lang.String.format;
 import static org.apache.commons.math3.util.FastMath.abs;
-import static org.apache.commons.math3.util.FastMath.max;
-
-import java.util.logging.Logger;
+import static org.apache.commons.math3.util.FastMath.min;
 
 /**
  * The CompositeSwitch uses a primary switch in the middle, and then two secondary switches at the
@@ -49,16 +47,22 @@ import java.util.logging.Logger;
  * interpolate from 0/0/0 value/derivative/second derivative to a linear switch by multiplying the
  * linear switch by a MultiplicativeSwitch in the range 0-0.1.
  *
- * <p>At present, there is an assumption that x gets linearly scaled when passed to the switch; at
- * the ends, s(x) = f(g(x))*h(x), where h(x) is the primary switch, g(x) = x / (switching range), and
- * f(g(x)) is the secondary switch.
+ * <p>At present, there is an assumption that x gets linearly scaled when passed to the secondary
+ * switches. With the primary switch h(x) and the secondary switch f, the lower end is s(x) =
+ * f(g(x))*h(x), where g(x) = (x - lb) / (lbPrimary - lb), and the upper end is s(x) = 1 -
+ * f(g(x))*(1 - h(x)), where g(x) = (ub - x) / (ub - ubPrimary). If the first and second derivatives
+ * of the secondary switches are zero at both of their bounds, then s(x) has continuous first and
+ * second derivatives, which are zero at lb and ub.
  *
  * @author Jacob M. Litman
  * @author Michael J. Schnieders
  */
 public class CompositeSwitch implements UnivariateSwitchingFunction {
 
-  private static final Logger logger = Logger.getLogger(CompositeSwitch.class.getName());
+  /**
+   * The default secondary switch goes from 0 to 1 with zero first and second derivatives.
+   */
+  private static final UnivariateSwitchingFunction SECONDARY = new MultiplicativeSwitch(1.0, 0.0);
 
   /**
    * Primary switching function to be obeyed exactly in the middle.
@@ -71,15 +75,15 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
   private final UnivariateSwitchingFunction startSwitch;
   /**
    * Secondary switching function used to interpolate smoothly from primaryFunction (usually to
-   * 1/0/0) over lb to lbPrimary.
+   * 1/0/0) over ubPrimary to ub.
    */
   private final UnivariateSwitchingFunction endSwitch;
   /**
-   * Lower bound of the primary switch/upper bound of startSwitch * primarySwitch.
+   * Lower bound of the primary switch/upper bound of the start switch.
    */
   private final double lbPrimary;
   /**
-   * Upper bound of the primary switch/lower bound of endSwitch * primarySwitch.
+   * Upper bound of the primary switch/lower bound of the end switch.
    */
   private final double ubPrimary;
   /**
@@ -91,19 +95,14 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
    */
   private final double ub;
 
-  // Below six constants are only valid if g(x) = x / range
-  // Precomputed constants used in evaluating values/derivatives from lb to lbPrimary.
+  // Derivatives of the scaled variables with respect to x are multLB from lb to lbPrimary and -multUB
+  // from ubPrimary to ub.
   private final double multLB;
-  private final double fdLB;
-  private final double fdLB2;
-  // Precomputed constants used in evaluating values/derivatives from ubPrimary to ub.
   private final double multUB;
-  private final double fdUB;
-  private final double fdUB2;
 
   /**
    * Builds a switch that uses MultiplicativeSwitches at the ends (0-0.1, 0.9-1.0) to smoothly
-   * interpolate a linear switch between 0 and 1 with smooth 2'nd and 3'rd derivatives. Will not be
+   * interpolate a linear switch between 0 and 1 with smooth 1'st and 2'nd derivatives. Will not be
    * quite linear from 0-0.1 and 0.9-1.0.
    */
   public CompositeSwitch() {
@@ -112,16 +111,16 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
 
   /**
    * Builds a switch that uses MultiplicativeSwitches at the ends (0-0.1, 0.9-1.0) to smoothly
-   * interpolate a provided switch between 0 and 1 with smooth 2'nd and 3'rd derivatives.
+   * interpolate a provided switch between 0 and 1 with smooth 1'st and 2'nd derivatives.
    *
    * @param primary Primary switch to obey exactly from 0.1-0.9.
    */
   public CompositeSwitch(UnivariateSwitchingFunction primary) {
-    this(primary, new MultiplicativeSwitch(), new MultiplicativeSwitch(), 0.1, 0.9);
+    this(primary, SECONDARY, SECONDARY, 0.1, 0.9);
   }
 
   /**
-   * Builds a composite switch in .
+   * Builds a composite switch between 0 and 1.
    *
    * @param primary   Primary switch to obey exactly from lbPrimary to ubPrimary.
    * @param start     Switch to interpolate from 0 to primary between 0 and lbPrimary; assumed to
@@ -137,17 +136,17 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
   }
 
   /**
-   * Builds a composite switch in .
+   * Builds a composite switch between lb and ub.
    *
    * @param primary   Primary switch to obey exactly from lbPrimary to ubPrimary.
-   * @param start     Switch to interpolate from 0 to primary between 0 and lbPrimary; assumed to
+   * @param start     Switch to interpolate from 0 to primary between lb and lbPrimary; assumed to
    *                  internally function from 0-1.
-   * @param end       Switch to interpolate from primary to 1.0 between ubPrimary and 1; assumed to
+   * @param end       Switch to interpolate from primary to 1.0 between ubPrimary and ub; assumed to
    *                  internally function from 0-1.
    * @param lbPrimary Value at which primary should begin to be obeyed exactly.
    * @param ubPrimary Value at which primary should stop being obeyed exactly.
-   * @param ub        Overall upper bound of the CompositeSwitch.
    * @param lb        Overall lower bound of the CompositeSwitch.
+   * @param ub        Overall upper bound of the CompositeSwitch.
    */
   public CompositeSwitch(UnivariateSwitchingFunction primary, UnivariateSwitchingFunction start,
                          UnivariateSwitchingFunction end, double lbPrimary, double ubPrimary, double lb, double ub) {
@@ -161,7 +160,11 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
       throw new IllegalArgumentException(
           format(" Lower bound %10.4g was greater than upper bound %10.4g", lb, ub));
     }
-    assert lb < lbPrimary && ub > ubPrimary;
+    if (!(lb < lbPrimary && ub > ubPrimary)) {
+      throw new IllegalArgumentException(
+          format(" The primary bounds %10.4g-%10.4g were not inside the overall bounds %10.4g-%10.4g",
+              lbPrimary, ubPrimary, lb, ub));
+    }
 
     primaryFunction = primary;
     startSwitch = start;
@@ -171,13 +174,8 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
     this.lb = lb;
     this.ub = ub;
 
-    fdLB = lbPrimary - lb;
-    multLB = 1.0 / fdLB;
-    fdLB2 = fdLB * fdLB;
-
-    fdUB = ub - ubPrimary;
-    multUB = 1.0 / fdUB;
-    fdUB2 = fdUB * fdUB;
+    multLB = 1.0 / (lbPrimary - lb);
+    multUB = 1.0 / (ub - ubPrimary);
   }
 
   @Override
@@ -196,12 +194,16 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
     }
   }
 
+  /**
+   * All derivatives that are zero for both secondary switches are zero, independent of the primary
+   * switch.
+   *
+   * @return Maximum order that is guaranteed to be zero at both bounds.
+   */
   @Override
   public int getHighestOrderZeroDerivative() {
-    return Math.max(
-        Math.max(
-            startSwitch.getHighestOrderZeroDerivative(), endSwitch.getHighestOrderZeroDerivative()),
-        primaryFunction.getHighestOrderZeroDerivative());
+    return min(startSwitch.getHighestOrderZeroDerivative(),
+        endSwitch.getHighestOrderZeroDerivative());
   }
 
   @Override
@@ -236,11 +238,19 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
     }
   }
 
+  /**
+   * The primary switch must be symmetric about the center of the overall range, and both ends must use
+   * the same secondary switch over ranges of the same size.
+   *
+   * @return true if the sum of the two values is guaranteed to be one.
+   */
   @Override
   public boolean symmetricToUnity() {
+    double tolerance = 1.0e-12 * (ub - lb);
     return primaryFunction.symmetricToUnity()
+        && abs(primaryFunction.getZeroBound() - lb + primaryFunction.getOneBound() - ub) < tolerance
         && startSwitch.equals(endSwitch)
-        && (lbPrimary - lb == ub - ubPrimary);
+        && abs((lbPrimary - lb) - (ub - ubPrimary)) < tolerance;
   }
 
   @Override
@@ -256,7 +266,8 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
 
   @Override
   public boolean validOutsideBounds() {
-    return startSwitch.constantOutsideBounds() && endSwitch.constantOutsideBounds();
+    return constantOutsideBounds() || (primaryFunction.validOutsideBounds()
+        && startSwitch.validOutsideBounds() && endSwitch.validOutsideBounds());
   }
 
   @Override
@@ -270,69 +281,28 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
     }
   }
 
-  private boolean approxEquals(double x1, double x2) {
-    return approxEquals(x1, x2, 1E-11);
-  }
-
   /**
-   * Tests double equality to within a reasonable tolerance.
+   * Scale x from lb to lbPrimary into the range 0 to 1.
    *
-   * @param x1  First value.
-   * @param x2  Second value.
-   * @param tol Tolerance.
-   * @return Fuzzy equality.
+   * @param x x value between lb and lbPrimary.
+   * @return Argument of the start switch.
    */
-  private boolean approxEquals(double x1, double x2, double tol) {
-    double largerVal = max(abs(x1), abs(x2));
-    if (largerVal == 0) {
-      // If both are zero, they're both equal.
-      return true;
-    } else if (largerVal > 1E-6) {
-      // Use normalized approximate-equals.
-      return abs((x1 - x2) / largerVal) < tol;
-    } else {
-      // Use absolute approximate-equals to avoid numerical issues.
-      return abs(x1 - x2) < tol;
-    }
-  }
-
-  /**
-   * Test that values, first derivatives, and second derivatives are smooth at lbPrimary and
-   * ubPrimary, such that the primary switch matches the composite switch at these values.
-   *
-   * @return If joints are smooth.
-   */
-  private boolean testJoints() {
-    if (!approxEquals(valLower(lbPrimary), primaryFunction.valueAt(lbPrimary))) {
-      return false;
-    }
-    if (!approxEquals(valUpper(ubPrimary), primaryFunction.valueAt(ubPrimary))) {
-      return false;
-    }
-
-    if (!approxEquals(fdLower(lbPrimary), primaryFunction.firstDerivative(lbPrimary))) {
-      return false;
-    }
-    if (!approxEquals(fdUpper(ubPrimary), primaryFunction.firstDerivative(ubPrimary))) {
-      return false;
-    }
-
-    if (!approxEquals(sdLower(lbPrimary), primaryFunction.secondDerivative(lbPrimary))) {
-      return false;
-    }
-    return approxEquals(sdUpper(ubPrimary), primaryFunction.secondDerivative(ubPrimary));
-  }
-
   private double lbX(double x) {
     return (x - lb) * multLB;
   }
 
+  /**
+   * Scale x from ub to ubPrimary into the range 0 to 1.
+   *
+   * @param x x value between ubPrimary and ub.
+   * @return Argument of the end switch.
+   */
   private double ubX(double x) {
     return (ub - x) * multUB;
   }
 
   /**
-   * Broken out from valueAt to make testing joints easier.
+   * Value from lb to lbPrimary.
    *
    * @param x x value to evaluate.
    * @return f(x) using both startSwitch and primary function.
@@ -342,42 +312,42 @@ public class CompositeSwitch implements UnivariateSwitchingFunction {
   }
 
   /**
-   * Broken out from valueAt to make testing joints easier.
+   * Value from ubPrimary to ub.
    *
    * @param x x value to evaluate.
    * @return f(x) using both endSwitch and primary function.
    */
   private double valUpper(double x) {
-    return endSwitch.valueAt(ubX(x)) * primaryFunction.valueAt(x);
+    return 1.0 - endSwitch.valueAt(ubX(x)) * (1.0 - primaryFunction.valueAt(x));
   }
 
   private double fdLower(double x) {
     double swX = lbX(x);
     double val = primaryFunction.firstDerivative(x) * startSwitch.valueAt(swX);
-    val += primaryFunction.valueAt(x) * startSwitch.firstDerivative(swX) * fdLB;
+    val += primaryFunction.valueAt(x) * startSwitch.firstDerivative(swX) * multLB;
     return val;
   }
 
   private double fdUpper(double x) {
     double swX = ubX(x);
     double val = primaryFunction.firstDerivative(x) * endSwitch.valueAt(swX);
-    val += primaryFunction.valueAt(x) * endSwitch.firstDerivative(swX) * fdUB;
+    val += (1.0 - primaryFunction.valueAt(x)) * endSwitch.firstDerivative(swX) * multUB;
     return val;
   }
 
   private double sdLower(double x) {
     double swX = lbX(x);
     double val = primaryFunction.secondDerivative(x) * startSwitch.valueAt(swX);
-    val += (2 * primaryFunction.firstDerivative(x) * startSwitch.firstDerivative(swX) * fdLB);
-    val += (primaryFunction.valueAt(x) * startSwitch.secondDerivative(swX) * fdLB2);
+    val += 2.0 * primaryFunction.firstDerivative(x) * startSwitch.firstDerivative(swX) * multLB;
+    val += primaryFunction.valueAt(x) * startSwitch.secondDerivative(swX) * multLB * multLB;
     return val;
   }
 
   private double sdUpper(double x) {
     double swX = ubX(x);
     double val = primaryFunction.secondDerivative(x) * endSwitch.valueAt(swX);
-    val += (2 * primaryFunction.firstDerivative(x) * endSwitch.firstDerivative(swX) * fdUB);
-    val += (primaryFunction.valueAt(x) * endSwitch.secondDerivative(swX) * fdUB2);
+    val -= 2.0 * primaryFunction.firstDerivative(x) * endSwitch.firstDerivative(swX) * multUB;
+    val -= (1.0 - primaryFunction.valueAt(x)) * endSwitch.secondDerivative(swX) * multUB * multUB;
     return val;
   }
 }

@@ -99,7 +99,7 @@ public class ConstantSwitch implements UnivariateSwitchingFunction {
   @Override
   public double nthDerivative(double x, int order) throws IllegalArgumentException {
     if (order < 0) {
-      throw new IllegalArgumentException(format(" Order must be > 0, was %d", order));
+      throw new IllegalArgumentException(format(" Order must be >= 0, was %d", order));
     } else if (order == 0) {
       return val;
     }
@@ -112,10 +112,14 @@ public class ConstantSwitch implements UnivariateSwitchingFunction {
     return 0.0;
   }
 
-  /** {@inheritDoc} */
+  /**
+   * The sum of two values is only one for a constant of 0.5.
+   *
+   * @return true if the constant is 0.5.
+   */
   @Override
   public boolean symmetricToUnity() {
-    return true;
+    return val == 0.5;
   }
 
   @Override
@@ -127,7 +131,7 @@ public class ConstantSwitch implements UnivariateSwitchingFunction {
   /** {@inheritDoc} */
   @Override
   public boolean validOutsideBounds() {
-    return false;
+    return val >= 0.0 && val <= 1.0;
   }
 
   /** {@inheritDoc} */

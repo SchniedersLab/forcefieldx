@@ -1008,14 +1008,15 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
    * {@inheritDoc}
    *
    * <p>Returns true if both force field energies are zero at the ends, and the switching function's
-   * first derivative is zero at the end bounds.
+   * first derivative is zero at both end bounds. Both are needed because one topology is at the zero
+   * bound while the other one is at the one bound.
    */
   @Override
   public boolean dEdLZeroAtEnds() {
     if (!forceFieldEnergy1.dEdLZeroAtEnds() || !forceFieldEnergy2.dEdLZeroAtEnds()) {
       return false;
     }
-    return (switchFunction.highestOrderZeroDerivativeAtZeroBound() > 0);
+    return (switchFunction.getHighestOrderZeroDerivative() > 0);
   }
 
   /**

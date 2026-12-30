@@ -39,6 +39,7 @@ package ffx.potential.terms;
 
 import ffx.crystal.Crystal;
 import ffx.numerics.switching.ConstantSwitch;
+import ffx.numerics.switching.PowerSwitch;
 import ffx.numerics.switching.UnivariateFunctionFactory;
 import ffx.numerics.switching.UnivariateSwitchingFunction;
 import ffx.potential.bonded.Atom;
@@ -281,9 +282,20 @@ public class RestrainDistancePotentialEnergy extends EnergyTerm {
   }
 
   /**
-   * Method to parse the restrain-distance records.
+   * Method to parse the restrain-distance records, which have the format:
+   *
+   * <p>restrain-distance atom1 atom2 [force constant] [distance | min max [lambda window] [function]]
+   *
+   * <p>The optional lambda window is one or two values between 0 and 1, by default 0.75 and 1.0. The
+   * optional function is described by {@link UnivariateFunctionFactory#parseUSF(String[])}. The restraint
+   * depends linearly on lambda if there is a window without a function, and does not depend on lambda if
+   * there is neither.
    *
    * @param properties Configuration properties.
+   * @param atoms      The atoms of the system.
+   * @param crystal    The unit cell and space group information.
+   * @param lambdaTerm If false, no restraint depends on lambda.
+   * @return The restraints, or null if there are none.
    */
   public static RestrainDistance[] configureRestrainDistances(
       CompositeConfiguration properties,
@@ -341,12 +353,17 @@ public class RestrainDistancePotentialEnergy extends EnergyTerm {
           if (toks[5].matches("^[01](?:\\.[0-9]*)?")) {
             offset = 6;
             lamStart = Double.parseDouble(toks[5]);
-            if (toks[6].matches("^[01](?:\\.[0-9]*)?")) {
+            if (toks.length > 6 && toks[6].matches("^[01](?:\\.[0-9]*)?")) {
               offset = 7;
               lamEnd = Double.parseDouble(toks[6]);
             }
           }
-          switchF = UnivariateFunctionFactory.parseUSF(toks, offset);
+          if (toks.length > offset) {
+            switchF = UnivariateFunctionFactory.parseUSF(toks, offset);
+          } else {
+            // A lambda window without a function is linear.
+            switchF = new PowerSwitch();
+          }
         } else {
           switchF = new ConstantSwitch();
         }
@@ -355,7 +372,7 @@ public class RestrainDistancePotentialEnergy extends EnergyTerm {
             forceConst, flatBottomRadius, lamStart, lamEnd, switchF, lambdaTerm, crystal);
         restrainDistanceList.add(restrainDistance);
       } catch (Exception ex) {
-        logger.info(format(" Exception in parsing restrain-distance: %s", ex));
+        logger.warning(format(" Ignoring restrain-distance %s:\n %s", bondRest, ex));
       }
     }
     if (!restrainDistanceList.isEmpty()) {

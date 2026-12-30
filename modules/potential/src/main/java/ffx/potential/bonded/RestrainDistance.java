@@ -88,13 +88,17 @@ public class RestrainDistance extends BondedTerm implements LambdaInterface {
    * @param lambdaTerm Whether lambda affects this restraint.
    * @param lamStart At what lambda does the restraint begin to take effect?
    * @param lamEnd At what lambda does the restraint hit full strength?
-   * @param sf Switching function determining lambda dependence; null produces a ConstantSwitch.
+   * @param sf Switching function determining lambda dependence, which is evaluated from 0 at lamStart
+   *     to 1 at lamEnd and constant outside this window; null produces a ConstantSwitch.
    */
   public RestrainDistance(Atom a1, Atom a2, Crystal crystal, boolean lambdaTerm, double lamStart,
                           double lamEnd, UnivariateSwitchingFunction sf) {
     restraintLambdaStart = lamStart;
     restraintLambdaStop = lamEnd;
-    assert lamEnd > lamStart;
+    if (lambdaTerm && !(lamEnd > lamStart)) {
+      throw new IllegalArgumentException(String.format(
+          " The restraint lambda window must end (%g) after it starts (%g).", lamEnd, lamStart));
+    }
     restraintLambdaWindow = lamEnd - lamStart;
     rlwInv = 1.0 / restraintLambdaWindow;
 
@@ -236,11 +240,13 @@ public class RestrainDistance extends BondedTerm implements LambdaInterface {
     this.lambda = lambda;
     if (lambdaTerm) {
       if (lambda < restraintLambdaStart) {
-        switchVal = 0.0;
+        // Hold the value of the switching function at the start of the window.
+        switchVal = switchingFunction.valueAt(0.0);
         switchdUdL = 0;
         switchd2UdL2 = 0;
       } else if (lambda > restraintLambdaStop) {
-        switchVal = 1.0;
+        // Hold the value of the switching function at the end of the window.
+        switchVal = switchingFunction.valueAt(1.0);
         switchdUdL = 0;
         switchd2UdL2 = 0;
       } else {
