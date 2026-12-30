@@ -234,6 +234,15 @@ public class RestrainDistance extends BondedTerm implements LambdaInterface {
     return lambda;
   }
 
+  /**
+   * Get the value of the switching function at the current lambda, which scales the energy.
+   *
+   * @return The scale factor, or 1 if this restraint does not depend on lambda.
+   */
+  public double getLambdaScale() {
+    return switchVal;
+  }
+
   /** {@inheritDoc} */
   @Override
   public void setLambda(double lambda) {

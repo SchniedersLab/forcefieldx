@@ -64,6 +64,8 @@ import ffx.utilities.Constants;
 import org.apache.commons.configuration2.CompositeConfiguration;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Logger;
 
 import static ffx.openmm.ffm.OpenMMUnits.NM_PER_ANGSTROM;
@@ -97,6 +99,7 @@ public class OpenMMSystem extends System {
   protected AngleTorsionForce angleTorsionForce = null;
   protected AmoebaTorsionTorsionForce amoebaTorsionTorsionForce = null;
   protected RestrainPositionsForce restrainPositionsForce = null;
+  protected final List<RestrainDistanceForce> restrainDistanceForces = new ArrayList<>();
   protected RestrainTorsionsForce restrainTorsionsForce = null;
   protected RestrainGroupsForce restrainGroupsForce = null;
   protected FixedChargeGBForce fixedChargeGBForce = null;
@@ -245,6 +248,7 @@ public class OpenMMSystem extends System {
         RestrainDistanceForce restrainDistanceForce = (RestrainDistanceForce) RestrainDistanceForce.constructForce(function, openMMEnergy);
         if (restrainDistanceForce != null) {
           addForce(restrainDistanceForce);
+          restrainDistanceForces.add(restrainDistanceForce);
         }
       }
 
@@ -429,6 +433,11 @@ public class OpenMMSystem extends System {
   }
 
   public void updateParameters(@Nullable Atom[] atoms) {
+    // Update these first because this method can return early for alchemical systems.
+    for (RestrainDistanceForce restrainDistanceForce : restrainDistanceForces) {
+      restrainDistanceForce.updateForce(openMMEnergy);
+    }
+
     VanDerWaals vanDerWaals = openMMEnergy.getVdwNode();
     if (vanDerWaals != null) {
       boolean vdwLambdaTerm = vanDerWaals.getLambdaTerm();

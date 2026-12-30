@@ -63,6 +63,8 @@ import ffx.utilities.Constants;
 import org.apache.commons.configuration2.CompositeConfiguration;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Logger;
 
 import static edu.uiowa.jopenmm.OpenMMAmoebaLibrary.OpenMM_NmPerAngstrom;
@@ -164,6 +166,10 @@ public class OpenMMSystem extends ffx.openmm.System {
    * OpenMM Angle-Torsion Force.
    */
   protected AngleTorsionForce angleTorsionForce = null;
+  /**
+   * OpenMM Restrain-Distance Forces, one for each bond function that is used.
+   */
+  protected final List<RestrainDistanceForce> restrainDistanceForces = new ArrayList<>();
   /**
    * OpenMM Restraint-Torsion Force.
    */
@@ -352,7 +358,10 @@ public class OpenMMSystem extends ffx.openmm.System {
       // Add Restrain Bonds force for each functional form.
       for (BondType.BondFunction function : BondType.BondFunction.values()) {
         RestrainDistanceForce restrainDistanceForce = (RestrainDistanceForce) RestrainDistanceForce.constructForce(function, openMMEnergy);
-        addForce(restrainDistanceForce);
+        if (restrainDistanceForce != null) {
+          addForce(restrainDistanceForce);
+          restrainDistanceForces.add(restrainDistanceForce);
+        }
       }
 
       // Add Restrain Torsions force.
@@ -596,6 +605,11 @@ public class OpenMMSystem extends ffx.openmm.System {
    * @param atoms Atoms in this list are considered.
    */
   public void updateParameters(@Nullable Atom[] atoms) {
+    // Update these first because this method can return early for alchemical systems.
+    for (RestrainDistanceForce restrainDistanceForce : restrainDistanceForces) {
+      restrainDistanceForce.updateForce(openMMEnergy);
+    }
+
     VanDerWaals vanDerWaals = openMMEnergy.getVdwNode();
     if (vanDerWaals != null) {
       boolean vdwLambdaTerm = vanDerWaals.getLambdaTerm();
