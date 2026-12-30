@@ -37,7 +37,7 @@
 // ******************************************************************************
 package ffx.numerics.spline;
 
-import java.util.Arrays;
+import static java.lang.String.format;
 
 /**
  * Static methods to generate and differentiate uniform b-Splines.
@@ -65,9 +65,10 @@ public class UniformBSpline {
   /**
    * Generate uniform b-Spline coefficients.
    *
-   * @param x            A double in the range [0.0, 1.0] where 0.5 is over a grid point (0.0 is half-way to
-   *                     the previous grid point, and 1.0 is half-way to the next grid point).
-   * @param order        b-Spline order (degree + 1).
+   * @param x            A double in the range [0.0, 1.0]. For odd orders, 0.5 is over a grid point (0.0 is
+   *                     half-way to the previous grid point, and 1.0 is half-way to the next grid point). For
+   *                     even orders, 0.0 and 1.0 are over grid points.
+   * @param order        b-Spline order (degree + 1), which must be at least 2.
    * @param coefficients b-Spline coefficients (n coefficients for order n).
    * @since 1.0
    */
@@ -87,12 +88,13 @@ public class UniformBSpline {
    * Generate uniform b-Spline coefficients and their derivatives.
    *
    * @param x            A double in the range [0.0, 1.0].
-   * @param order        b-Spline order (degree + 1).
+   * @param order        b-Spline order (degree + 1), which must be at least 2.
    * @param deriveOrder  Derivative order. <br> 0 = no derivative. <br> 1 = 1rst derivative. <br>
-   *                     It must not be greater than the b-Spline degree (order - 1). <br> The method is currently
-   *                     limited to deriveOrder .LE. 5. <br>
+   *                     It must not be greater than the b-Spline degree (order - 1).
    * @param coefficients The b-Spline coefficient array of size [order][deriveOrder + 1].
    * @param work         A work array of size [order][order].
+   * @throws IllegalArgumentException If the order is less than 2, or if the derivative order is negative or
+   *                                  greater than the b-Spline degree.
    * @since 1.0
    */
   public static void bSplineDerivatives(
@@ -102,75 +104,43 @@ public class UniformBSpline {
       final double[][] coefficients,
       final double[][] work) {
 
-    assert (deriveOrder <= order - 1 && deriveOrder <= 5);
-
-    for (int k = 0; k < order; k++) {
-      Arrays.fill(work[k], 0.0);
+    if (order < 2 || deriveOrder < 0 || deriveOrder > order - 1) {
+      throw new IllegalArgumentException(
+          format(" The derivative order %d is not supported for a b-Spline of order %d.", deriveOrder, order));
     }
+
+    // The 1st order b-Spline is only needed for the highest derivative.
+    work[0][0] = 1.0;
 
     // Initialization to get to 2nd order.
     work[1][0] = 1.0 - x;
     work[1][1] = x;
 
     // Perform one pass to get to 3rd order.
-    work[2][0] = 0.5 * (1.0 - x) * work[1][0];
-    work[2][1] = 0.5 * ((x + 1.0) * work[1][0] + (2.0 - x) * work[1][1]);
-    work[2][2] = 0.5 * x * work[1][1];
+    if (order > 2) {
+      work[2][0] = 0.5 * (1.0 - x) * work[1][0];
+      work[2][1] = 0.5 * ((x + 1.0) * work[1][0] + (2.0 - x) * work[1][1]);
+      work[2][2] = 0.5 * x * work[1][1];
+    }
 
     // Compute standard B-spline recursion to desired order.
     for (int k = 3; k < order; k++) {
       bSplineRecursion(x, k, work[k - 1], work[k]);
     }
 
+    // Differences of the b-Spline of order (order - j) give the jth derivative.
     int o1 = order - 1;
-    // do derivatives
-    try {
-      if (deriveOrder > 0) {
-        int o2 = order - 2;
-        bSplineDiff(work[o2], o1);
-        if (deriveOrder > 1) {
-          int o3 = order - 3;
-          bSplineDiff(work[o3], o2);
-          bSplineDiff(work[o3], o1);
-          if (deriveOrder > 2) {
-            int o4 = order - 4;
-            bSplineDiff(work[o4], o3);
-            bSplineDiff(work[o4], o2);
-            bSplineDiff(work[o4], o1);
-            if (deriveOrder > 3) {
-              int o5 = order - 5;
-              bSplineDiff(work[o5], o4);
-              bSplineDiff(work[o5], o3);
-              bSplineDiff(work[o5], o2);
-              bSplineDiff(work[o5], o1);
-              if (deriveOrder > 4) {
-                int o6 = order - 6;
-                bSplineDiff(work[o6], o5);
-                bSplineDiff(work[o6], o4);
-                bSplineDiff(work[o6], o3);
-                bSplineDiff(work[o6], o2);
-                bSplineDiff(work[o6], o1);
-                if (deriveOrder > 5) {
-                  throw new Exception(" Unsupported option: dr_ord > 5");
-                }
-              }
-            }
-          }
-        }
+    for (int j = 1; j <= deriveOrder; j++) {
+      double[] derivative = work[o1 - j];
+      for (int k = order - j; k < order; k++) {
+        bSplineDiff(derivative, k);
       }
-    } catch (Exception e) {
-      // Index out of bounds if deriveOrder is too high for order.
     }
 
-    int deriveOrder1 = deriveOrder + 1;
     for (int k = 0; k < order; k++) {
       double[] tk = coefficients[k];
-      try {
-        for (int j = 0; j < deriveOrder1; j++) {
-          tk[j] = work[o1 - j][k];
-        }
-      } catch (Exception e) {
-        // Index out of bounds if deriveOrder is too high for order.
+      for (int j = 0; j <= deriveOrder; j++) {
+        tk[j] = work[o1 - j][k];
       }
     }
   }

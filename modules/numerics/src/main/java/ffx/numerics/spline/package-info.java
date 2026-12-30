@@ -37,7 +37,7 @@
 // ******************************************************************************
 
 /**
- * The Spline package implements implements B-splines and Tricubic splines.
+ * The Spline package implements B-splines and Tricubic splines.
  *
  * @author Michael J. Schnieders
  * @since 1.0
