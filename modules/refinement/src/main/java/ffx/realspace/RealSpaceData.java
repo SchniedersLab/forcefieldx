@@ -752,14 +752,15 @@ public class RealSpaceData implements DataContainer {
             final int ifrz = ((int) floor(frz)) - originZ;
             final double dfrz = frz - floor(frz);
 
+            // Interpolation uses the grid points from (ifr - 1) to (ifr + 2), which must be in the box.
             if (!refinementData[i].isPeriodic()) {
               if (ifrx - 1 < 0
-                  || ifrx + 2 > extX
+                  || ifrx + 2 >= extX
                   || ifry - 1 < 0
-                  || ifry + 2 > extY
+                  || ifry + 2 >= extY
                   || ifrz - 1 < 0
-                  || ifrz + 2 > extZ) {
-                String message = format(" Atom %s is outside the density will be ignored.", a);
+                  || ifrz + 2 >= extZ) {
+                String message = format(" Atom %s is outside the density and will be ignored.", a);
                 logger.warning(message);
                 continue;
               }
