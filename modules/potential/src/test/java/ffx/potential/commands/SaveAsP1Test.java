@@ -166,6 +166,77 @@ public class SaveAsP1Test extends PotentialTest {
   }
 
   @Test
+  public void testMinimumNumberOfMolecules() throws IOException {
+    Path directory = stage();
+    String source = directory.resolve(NAME + ".xyz").toString();
+    PotentialsUtils utils = new PotentialsUtils();
+    MolecularAssembly original = utils.open(directory.resolve(NAME + ".xyz").toFile());
+    Crystal unitCell = original.getCrystal().getUnitCell();
+    int molecules = 4 * original.getNumberOfMolecules();
+
+    // The unit cell already has enough molecules.
+    binding.setVariable("args", new String[] {"-o", "one", "--mm", Integer.toString(molecules), source});
+    potentialScript = new SaveAsP1(binding).run();
+    MolecularAssembly p1 = utils.open(directory.resolve("one.xyz").toFile());
+    assertEquals(4 * original.getAtomArray().length, p1.getAtomArray().length);
+    assertEquals(unitCell.volume, p1.getCrystal().getUnitCell().volume, 1.0e-3);
+
+    // One more molecule requires a second unit cell, which is added along the shortest axis.
+    binding.setVariable("args", new String[] {"-o", "two", "--mm", Integer.toString(molecules + 1), source});
+    potentialScript = new SaveAsP1(binding).run();
+    p1 = utils.open(directory.resolve("two.xyz").toFile());
+    assertEquals(8 * original.getAtomArray().length, p1.getAtomArray().length);
+    double[] expected = {unitCell.a, unitCell.b, unitCell.c};
+    int shortest = 0;
+    for (int i = 1; i < 3; i++) {
+      if (expected[i] < expected[shortest]) {
+        shortest = i;
+      }
+    }
+    expected[shortest] *= 2.0;
+    Crystal crystal = p1.getCrystal().getUnitCell();
+    assertArrayEquals(expected, new double[] {crystal.a, crystal.b, crystal.c}, 1.0e-6);
+    assertEquals("P1", crystal.spaceGroup.shortName);
+
+    // An explicit replicates vector cannot be combined with a minimum number of molecules.
+    binding.setVariable("args", new String[] {"-o", "three", "--mm", "4", "--lmn", "2,1,1", source});
+    assertThrows(IllegalArgumentException.class, () -> new SaveAsP1(binding).run());
+    assertFalse(directory.resolve("three.xyz").toFile().exists());
+  }
+
+  @Test
+  public void testUniformReplicates() {
+    // Enough molecules in the unit cell.
+    assertArrayEquals(new int[] {1, 1, 1}, SaveAsP1.uniformReplicates(4.0, 11.0, 12.0, 4, 4));
+    assertArrayEquals(new int[] {1, 1, 1}, SaveAsP1.uniformReplicates(4.0, 11.0, 12.0, 16, 4));
+    // The shortest axis is doubled, whichever it is.
+    assertArrayEquals(new int[] {2, 1, 1}, SaveAsP1.uniformReplicates(4.3, 11.2, 12.5, 2, 4));
+    assertArrayEquals(new int[] {1, 2, 1}, SaveAsP1.uniformReplicates(11.2, 4.3, 12.5, 2, 4));
+    assertArrayEquals(new int[] {1, 1, 2}, SaveAsP1.uniformReplicates(11.2, 12.5, 4.3, 2, 3));
+    // A cube stays a cube.
+    assertArrayEquals(new int[] {2, 2, 2}, SaveAsP1.uniformReplicates(10.0, 10.0, 10.0, 1, 8));
+    // Not a long and thin 7 x 1 x 1 cell, although it would have the fewest molecules.
+    assertArrayEquals(new int[] {2, 2, 2}, SaveAsP1.uniformReplicates(10.0, 10.0, 10.0, 2, 14));
+    // 4 x 2 x 1 (17.2, 22.4, 12.5) is more uniform than 8 x 1 x 1 or 2 x 2 x 2.
+    assertArrayEquals(new int[] {4, 2, 1}, SaveAsP1.uniformReplicates(4.3, 11.2, 12.5, 2, 16));
+    assertThrows(IllegalArgumentException.class, () -> SaveAsP1.uniformReplicates(1.0, 1.0, 1.0, 0, 4));
+
+    // Every choice has enough molecules and no unnecessary replicate.
+    double[][] axes = {{4.3, 11.2, 12.5}, {12.5, 8.0, 45.7}, {8.5, 15.5, 8.5}, {3.7, 18.7, 16.2}};
+    for (double[] axis : axes) {
+      for (int minimum = 1; minimum <= 200; minimum++) {
+        int[] v = SaveAsP1.uniformReplicates(axis[0], axis[1], axis[2], 2, minimum);
+        assertTrue(2 * v[0] * v[1] * v[2] >= minimum);
+        for (int i = 0; i < 3; i++) {
+          int[] less = v.clone();
+          less[i]--;
+          assertTrue(2 * less[0] * less[1] * less[2] < minimum);
+        }
+      }
+    }
+  }
+
+  @Test
   public void testPropertyLinesReplaceTheSpaceGroupOnly() {
     List<String> source = Arrays.asList("# comment", "forcefield amoeba", "SpaceGroup = P21/c",
         "a-axis 10.0", "ALPHA: 90", "patch roy.patch", "", "mlp-interactions asu");

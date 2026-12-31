@@ -37,6 +37,7 @@
 //******************************************************************************
 package ffx.potential.commands;
 
+import ffx.crystal.Crystal;
 import ffx.potential.cli.PotentialCommand;
 import ffx.potential.MolecularAssembly;
 import ffx.potential.cli.SaveOptions;
@@ -57,6 +58,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import static java.lang.String.format;
 import static org.apache.commons.io.FilenameUtils.getExtension;
 import static org.apache.commons.io.FilenameUtils.getName;
 import static org.apache.commons.io.FilenameUtils.removeExtension;
@@ -75,11 +77,16 @@ import static org.apache.commons.io.FilenameUtils.removeExtension;
  * {@code .key} file already exists, so nothing is overwritten. For PDB input, {@code -o} only names the
  * output PDB file and no property file is written.
  * <p>
+ * With {@code --mm <n>} the unit cell is replicated, if necessary, until the P1 cell has at least n
+ * molecules. The replicates are chosen to keep the axis lengths as uniform as possible.
+ * <p>
  * Usage:
  * <br>
  *   ffxc SaveAsP1 [options] &lt;filename&gt;
  * <br>
  *   ffxc SaveAsP1 -o molecule.P1 molecule.xyz
+ * <br>
+ *   ffxc SaveAsP1 --mm 4 -o molecule.P1 molecule.xyz
  */
 @Command(name = "SaveAsP1", description = " Expand the system to P1 and then save it.")
 public class SaveAsP1 extends PotentialCommand {
@@ -91,6 +98,12 @@ public class SaveAsP1 extends PotentialCommand {
   @Option(names = {"--lmn", "--replicatesVector"}, paramLabel = "", defaultValue = "",
       description = "Dimension of replicates crystal (e.g., \"2,2,2\" for a 2 x 2 x 2).")
   private String lmn = "";
+
+  /** --mm or --minMolecules Minimum number of molecules in the P1 cell. */
+  @Option(names = {"--mm", "--minMolecules"}, paramLabel = "0", defaultValue = "0",
+      description = "Replicate the unit cell to reach at least this number of molecules, keeping the axis "
+          + "lengths as uniform as possible (not compatible with --lmn; 0 disables the option).")
+  private int minMolecules = 0;
 
   /** -o or --output Stem of the new P1 file(s). */
   @Option(names = {"-o", "--output"}, paramLabel = "<stem>", defaultValue = "",
@@ -152,6 +165,24 @@ public class SaveAsP1 extends PotentialCommand {
       noReplicate = true;
     }
 
+    if (minMolecules > 0) {
+      if (!noReplicate) {
+        throw new IllegalArgumentException(" The --mm and --lmn options of SaveAsP1 cannot be combined.");
+      }
+      Crystal crystal = activeAssembly.getCrystal();
+      if (crystal == null || crystal.aperiodic()) {
+        throw new IllegalArgumentException(" The --mm option of SaveAsP1 requires a periodic system.");
+      }
+      Crystal unitCell = crystal.getUnitCell();
+      int molecules = activeAssembly.getNumberOfMolecules() * unitCell.getNumSymOps();
+      replicatesVector = uniformReplicates(unitCell.a, unitCell.b, unitCell.c, molecules, minMolecules);
+      int cells = replicatesVector[0] * replicatesVector[1] * replicatesVector[2];
+      noReplicate = cells == 1;
+      logger.info(format(" Molecules in the unit cell: %d", molecules));
+      logger.info(format(" Molecules in the P1 cell:   %d (%d x %d x %d unit cells, minimum of %d)",
+          molecules * cells, replicatesVector[0], replicatesVector[1], replicatesVector[2], minMolecules));
+    }
+
     String stem = output.trim();
     boolean named = !stem.isEmpty();
     if (ext.toUpperCase().contains("XYZ")) {
@@ -199,6 +230,48 @@ public class SaveAsP1 extends PotentialCommand {
       }
     }
     return this;
+  }
+
+  /**
+   * Choose the replicates of a unit cell that give at least a minimum number of molecules, with axis
+   * lengths that are as uniform as possible (i.e., the smallest ratio of the longest to the shortest axis).
+   * <p>
+   * Only vectors without unnecessary replicates are considered: using one less along any axis would give
+   * too few molecules. If two vectors are equally uniform, then the one with fewer molecules is chosen.
+   *
+   * @param a            Length of the a-axis.
+   * @param b            Length of the b-axis.
+   * @param c            Length of the c-axis.
+   * @param molecules    Number of molecules in the unit cell.
+   * @param minMolecules Minimum number of molecules in the replicated cell.
+   * @return The number of unit cells along each axis.
+   */
+  static int[] uniformReplicates(double a, double b, double c, int molecules, int minMolecules) {
+    if (molecules < 1) {
+      throw new IllegalArgumentException(" The unit cell does not contain any molecules.");
+    }
+    // The number of unit cells needed.
+    int cells = Math.max(1, Math.ceilDiv(minMolecules, molecules));
+    int[] best = {1, 1, cells};
+    double bestRatio = Double.POSITIVE_INFINITY;
+    for (int l = 1; l <= cells; l++) {
+      for (int m = 1; m <= Math.ceilDiv(cells, l); m++) {
+        int n = Math.ceilDiv(cells, l * m);
+        // The choice of n is already minimal. Skip vectors with an unnecessary replicate along a or b.
+        if ((l - 1) * m * n >= cells || l * (m - 1) * n >= cells) {
+          continue;
+        }
+        double longest = Math.max(l * a, Math.max(m * b, n * c));
+        double shortest = Math.min(l * a, Math.min(m * b, n * c));
+        double ratio = longest / shortest;
+        boolean equal = Math.abs(ratio - bestRatio) < 1.0e-6;
+        if ((!equal && ratio < bestRatio) || (equal && l * m * n < best[0] * best[1] * best[2])) {
+          bestRatio = ratio;
+          best = new int[] {l, m, n};
+        }
+      }
+    }
+    return best;
   }
 
   /** Remove a trailing (case-insensitive) extension from a user supplied stem. */
