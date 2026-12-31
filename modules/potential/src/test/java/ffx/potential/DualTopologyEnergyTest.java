@@ -49,9 +49,17 @@ import ffx.numerics.switching.MultiplicativeSwitch;
 import ffx.numerics.switching.PowerSwitch;
 import ffx.numerics.switching.SquaredTrigSwitch;
 import ffx.numerics.switching.UnivariateSwitchingFunction;
+import ffx.potential.bonded.Atom;
 import ffx.potential.utils.PotentialTest;
 import ffx.potential.utils.PotentialsUtils;
 import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 /**
  * Test the unit cell and fractional coordinate support of DualTopologyEnergy.
@@ -94,6 +102,70 @@ public class DualTopologyEnergyTest extends PotentialTest {
     double energy2 = dualTopologyEnergy.energy(x);
     assertEquals(assembly2.getPotentialEnergy().energy(false, false), energy2, 1.0e-6);
     dualTopologyEnergy.destroy();
+  }
+
+  /**
+   * The logged RMSD between the topologies must be weighted by the mass of each atom.
+   */
+  @Test
+  public void testSymOpRMSD() {
+    PotentialsUtils utils = new PotentialsUtils();
+    MolecularAssembly assembly1 = utils.openQuietly(getResourcePath("OP_shared.xyz"));
+    MolecularAssembly assembly2 = utils.openQuietly(getResourcePath("ON_shared.xyz"));
+
+    // Compute the RMSD between the coordinates of the input files (all atoms are shared).
+    Atom[] atoms1 = assembly1.getAtomArray();
+    Atom[] atoms2 = assembly2.getAtomArray();
+    double sum = 0.0;
+    double totalMass = 0.0;
+    for (int i = 0; i < atoms1.length; i++) {
+      double dx = atoms1[i].getX() - atoms2[i].getX();
+      double dy = atoms1[i].getY() - atoms2[i].getY();
+      double dz = atoms1[i].getZ() - atoms2[i].getZ();
+      double mass = atoms1[i].getMass();
+      sum += mass * (dx * dx + dy * dy + dz * dz);
+      totalMass += mass;
+    }
+    double expected = Math.sqrt(sum / totalMass);
+
+    // Collect the logged RMSD values.
+    List<Double> values = new ArrayList<>();
+    Handler handler = new Handler() {
+      @Override
+      public void publish(LogRecord record) {
+        String message = record.getMessage().trim();
+        if (message.startsWith("RMSD:")) {
+          values.add(Double.parseDouble(message.split(" +")[1]));
+        }
+      }
+
+      @Override
+      public void flush() {
+        // Nothing to flush.
+      }
+
+      @Override
+      public void close() {
+        // Nothing to close.
+      }
+    };
+    Logger logger = Logger.getLogger(DualTopologyEnergy.class.getName());
+    Level level = logger.getLevel();
+    logger.setLevel(Level.INFO);
+    logger.addHandler(handler);
+    try {
+      DualTopologyEnergy dualTopologyEnergy = new DualTopologyEnergy(assembly1, assembly2, new PowerSwitch());
+      assertEquals(3 * atoms1.length, dualTopologyEnergy.getNumberOfVariables());
+      dualTopologyEnergy.destroy();
+    } finally {
+      logger.removeHandler(handler);
+      logger.setLevel(level);
+    }
+
+    // The first value is before the symmetry operators are applied, and the second one is after.
+    assertEquals(2, values.size());
+    assertEquals(expected, values.get(0), 1.0e-3);
+    assertTrue(values.get(1) < values.get(0));
   }
 
   /**

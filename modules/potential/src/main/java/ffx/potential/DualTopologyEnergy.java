@@ -959,7 +959,13 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
         }
       }
 
-      double origRMSD = rmsd(x1Shared, x2Shared, mass);
+      // The mass array has one entry per variable, but the RMSD needs one entry per atom.
+      double[] massShared = new double[nShared];
+      for (int i = 0; i < nShared; i++) {
+        massShared[i] = mass[3 * i];
+      }
+
+      double origRMSD = rmsd(x1Shared, x2Shared, massShared);
       logger.info("\n RMSD to topology 2 coordinates from input file:");
       logger.info(format(" RMSD: %12.3f A", origRMSD));
 
@@ -978,7 +984,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
         logger.info(format("\n SymOp %3d of %3d between topologies:\n Applied to atoms: %s\n %s\n Inverse SymOp:\n %s",
             i + 1, numSymOps, writeAtomRanges(symOpAtoms.get(i).stream().mapToInt(j -> j).toArray()), symOp[i].toString(), inverse[i].toString()));
       }
-      double symOpRMSD = rmsd(origX1, origX2, mass);
+      double symOpRMSD = rmsd(origX1, origX2, massShared);
       logger.info("\n RMSD to topology 2 coordinates via loaded symop:");
       logger.info(format(" RMSD: %12.3f A", symOpRMSD));
 
@@ -991,7 +997,7 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
       if (logger.isLoggable(Level.FINE)) {
         for (int i = 0; i < nShared; i++) {
           int i3 = i * 3;
-          double rmsd = rmsd(new double[]{origX1[i3], origX1[i3 + 1], origX1[i3 + 2]}, new double[]{origX2[i3], origX2[i3 + 1], origX2[i3 + 2]}, new double[]{mass[i]});
+          double rmsd = rmsd(new double[]{origX1[i3], origX1[i3 + 1], origX1[i3 + 2]}, new double[]{origX2[i3], origX2[i3 + 1], origX2[i3 + 2]}, new double[]{massShared[i]});
           if (rmsd > 0.5) {
             logger.fine(format(" Shared atom %3d has a distance of %8.3f", i + 1, rmsd));
           }
