@@ -302,10 +302,27 @@ public class WeightedEnsembleManager {
         molecularDynamics.writeRestart();
     }
 
+    /**
+     * Compute the mass weighted RMSD between two sets of coordinates (without superposing them).
+     *
+     * @param x1   The first set of coordinates.
+     * @param x2   The second set of coordinates.
+     * @param mass The mass of each variable, which means that the mass of each atom is given three times.
+     * @return The RMSD.
+     */
+    static double rmsd(double[] x1, double[] x2, double[] mass) {
+        // Superpose.rmsd needs one mass per atom.
+        double[] atomMass = new double[mass.length / 3];
+        for (int i = 0; i < atomMass.length; i++) {
+            atomMass[i] = mass[3 * i];
+        }
+        return Superpose.rmsd(x1, x2, atomMass);
+    }
+
     private void calculateMyMetric(){
         switch (metric){
             case RMSD:
-                globalValues[rank][0] = Superpose.rmsd(refCoords, x,  potential.getMass());
+                globalValues[rank][0] = rmsd(refCoords, x, potential.getMass());
                 break;
             case RESIDUE_DISTANCE:
                 break;

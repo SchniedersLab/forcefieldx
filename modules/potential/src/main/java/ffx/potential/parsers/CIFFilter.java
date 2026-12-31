@@ -1359,8 +1359,8 @@ public class CIFFilter extends SystemFilter {
   public boolean writeFile(File saveFile, boolean append, String[] extraLines) {
     try {
       if (!append) {
-        SystemFilter.setVersioning(Versioning.PREFIX);
-        saveFile = version(saveFile);
+        // Request the name directly, because setVersioning would change the names of all later files.
+        saveFile = version(saveFile, true);
       }
       BufferedWriter bw = new BufferedWriter(new FileWriter(saveFile, append));
       if (extraLines != null) {

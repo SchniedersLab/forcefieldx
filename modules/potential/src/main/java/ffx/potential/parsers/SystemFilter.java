@@ -281,7 +281,14 @@ public abstract class SystemFilter {
     }
   }
 
-  private static File version(File file, boolean prefix) {
+  /**
+   * Find an unused file name by adding a number, independent of the versioning set by setVersioning().
+   *
+   * @param file   File to find a version for.
+   * @param prefix If true, add the number before the extension (name_1.ext) and otherwise after it (name.ext_1).
+   * @return The file itself if it does not exist yet, or a file with an unused name.
+   */
+  static File version(File file, boolean prefix) {
     if (file == null || !(file.exists())) {
       return file;
     }

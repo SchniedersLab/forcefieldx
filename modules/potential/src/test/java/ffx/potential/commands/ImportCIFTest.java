@@ -39,9 +39,11 @@ package ffx.potential.commands;
 
 import ffx.crystal.Crystal;
 import ffx.crystal.SymOp;
+import ffx.potential.parsers.SystemFilter;
 import ffx.potential.utils.PotentialTest;
 import org.junit.Test;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -98,6 +100,9 @@ public class ImportCIFTest extends PotentialTest {
 
     assertEquals(1, ImportCIF.createdFiles.length);
     assertTrue(ImportCIF.createdFiles[0].toUpperCase().contains(".CIF"));
+
+    // Writing a CIF file must not change how later files are named.
+    assertEquals("paracetamol.xyz_2", SystemFilter.version(new File(filepath)).getName());
   }
 
   /**
