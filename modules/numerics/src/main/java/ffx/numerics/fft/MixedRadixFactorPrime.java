@@ -141,7 +141,8 @@ public class MixedRadixFactorPrime extends MixedRadixFactor {
       }
     }
     int i = innerLoopLimit;
-    int j = product;
+    // The inner loop spans all FFTs in the batch, so the output offset must include nFFTs.
+    int j = product * nFFTs;
     for (int k = 1; k < outerLoopLimit; k++) {
       for (int k1 = 0; k1 < innerLoopLimit; k1++) {
         ret[retOffset + 2 * j] = data[dataOffset + 2 * i];
@@ -152,7 +153,7 @@ public class MixedRadixFactorPrime extends MixedRadixFactor {
       j += jump;
     }
     i = innerLoopLimit;
-    j = product;
+    j = product * nFFTs;
     for (int k = 1; k < outerLoopLimit; k++) {
       twiddl = twiddles[k];
       for (int k1 = 0; k1 < innerLoopLimit; k1++) {

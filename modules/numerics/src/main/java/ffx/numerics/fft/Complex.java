@@ -596,10 +596,12 @@ public class Complex {
    * @param nextFFT the stride between FFTs.
    */
   private void pack(double[] data, int offset, int stride, int nextFFT) {
-    int i = 0;
+    // Point k of FFT f is stored at (k * nFFTs + f) * ii, which is the layout used by each pass.
+    final int di = ii * nFFTs;
     for (int f = 0; f < nFFTs; f++) {
+      int i = f * ii;
       int inputOffset = offset + f * nextFFT;
-      for (int index = inputOffset, k = 0; k < n; k++, i += ii, index += stride) {
+      for (int index = inputOffset, k = 0; k < n; k++, i += di, index += stride) {
         packedData[i] = data[index];
         packedData[i + im] = data[index + externalIm];
       }
@@ -607,18 +609,21 @@ public class Complex {
   }
 
   /**
-   * Pack the data into a contiguous array.
+   * Unpack the data from a contiguous array.
    *
+   * @param source  the contiguous data to unpack.
    * @param data    the location to unpack the data to.
    * @param offset  the offset to the first point data.
    * @param stride  the stride between data points.
    * @param nextFFT the stride between FFTs.
    */
   private void unpack(double[] source, double[] data, int offset, int stride, int nextFFT) {
-    int i = 0;
+    // Point k of FFT f is stored at (k * nFFTs + f) * ii, which is the layout used by each pass.
+    final int di = ii * nFFTs;
     for (int f = 0; f < nFFTs; f++) {
+      int i = f * ii;
       int outputOffset = offset + f * nextFFT;
-      for (int index = outputOffset, k = 0; k < n; k++, i += ii, index += stride) {
+      for (int index = outputOffset, k = 0; k < n; k++, i += di, index += stride) {
         data[index] = source[i];
         data[index + externalIm] = source[i + im];
       }
@@ -757,56 +762,80 @@ public class Complex {
   }
 
   /**
-   * Static DFT method used to test the FFT.
+   * Static DFT method used to test the FFT for interleaved data.
+   * <p>
+   * The product t*k is reduced modulo n so that the trigonometric arguments remain accurate for large n.
    *
    * @param in  input array.
    * @param out output array.
    */
   public static void dft(double[] in, double[] out) {
     int n = in.length / 2;
+    double[] cosines = new double[n];
+    double[] sines = new double[n];
+    for (int i = 0; i < n; i++) {
+      double angle = (2 * PI * i) / n;
+      cosines[i] = cos(angle);
+      sines[i] = sin(angle);
+    }
     for (int k = 0; k < n; k++) { // For each output element
       double sumReal = 0;
-      double simImag = 0;
+      double sumImag = 0;
       for (int t = 0; t < n; t++) { // For each input element
-        double angle = (2 * PI * t * k) / n;
+        // Use long arithmetic to avoid overflow of t*k.
+        int index = (int) (((long) t * k) % n);
+        double cosine = cosines[index];
+        double sine = sines[index];
         int re = 2 * t;
         int im = 2 * t + 1;
-        sumReal = fma(in[re], cos(angle), sumReal);
-        sumReal = fma(in[im], sin(angle), sumReal);
-        simImag = fma(-in[re], sin(angle), simImag);
-        simImag = fma(in[im], cos(angle), simImag);
+        sumReal = fma(in[re], cosine, sumReal);
+        sumReal = fma(in[im], sine, sumReal);
+        sumImag = fma(-in[re], sine, sumImag);
+        sumImag = fma(in[im], cosine, sumImag);
       }
       int re = 2 * k;
       int im = 2 * k + 1;
       out[re] = sumReal;
-      out[im] = simImag;
+      out[im] = sumImag;
     }
   }
 
   /**
-   * Static DFT method used to test the FFT.
+   * Static DFT method used to test the FFT for blocked data.
+   * <p>
+   * The product t*k is reduced modulo n so that the trigonometric arguments remain accurate for large n.
    *
    * @param in  input array.
    * @param out output array.
    */
   public static void dftBlocked(double[] in, double[] out) {
     int n = in.length / 2;
+    double[] cosines = new double[n];
+    double[] sines = new double[n];
+    for (int i = 0; i < n; i++) {
+      double angle = (2 * PI * i) / n;
+      cosines[i] = cos(angle);
+      sines[i] = sin(angle);
+    }
     for (int k = 0; k < n; k++) { // For each output element
       double sumReal = 0;
-      double simImag = 0;
+      double sumImag = 0;
       for (int t = 0; t < n; t++) { // For each input element
-        double angle = (2 * PI * t * k) / n;
+        // Use long arithmetic to avoid overflow of t*k.
+        int index = (int) (((long) t * k) % n);
+        double cosine = cosines[index];
+        double sine = sines[index];
         int re = t;
         int im = t + n;
-        sumReal = fma(in[re], cos(angle), sumReal);
-        sumReal = fma(in[im], sin(angle), sumReal);
-        simImag = fma(-in[re], sin(angle), simImag);
-        simImag = fma(in[im], cos(angle), simImag);
+        sumReal = fma(in[re], cosine, sumReal);
+        sumReal = fma(in[im], sine, sumReal);
+        sumImag = fma(-in[re], sine, sumImag);
+        sumImag = fma(in[im], cosine, sumImag);
       }
       int re = k;
       int im = k + n;
       out[re] = sumReal;
-      out[im] = simImag;
+      out[im] = sumImag;
     }
   }
 
