@@ -652,7 +652,17 @@ public class Barostat implements CrystalPotential {
   }
 
   /**
-   * Set the Metropolis Monte Carlo temperature.
+   * Get the Metropolis Monte Carlo temperature.
+   *
+   * @return Temperature (Kelvin).
+   */
+  public double getTemperature() {
+    return kT / R;
+  }
+
+  /**
+   * Set the Metropolis Monte Carlo temperature. MolecularDynamics calls this at the start of each run
+   * using the target temperature of the simulation.
    *
    * @param temperature Temperature (Kelvin).
    */

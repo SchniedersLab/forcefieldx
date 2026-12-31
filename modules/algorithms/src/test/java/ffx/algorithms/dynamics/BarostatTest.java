@@ -41,6 +41,8 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import ffx.algorithms.dynamics.integrators.IntegratorEnum;
+import ffx.algorithms.dynamics.thermostats.ThermostatEnum;
 import ffx.algorithms.misc.AlgorithmsTest;
 import ffx.crystal.Crystal;
 import ffx.crystal.CrystalPotential;
@@ -149,6 +151,28 @@ public class BarostatTest extends AlgorithmsTest {
       checkIdealGasVolume(assembly, forceFieldEnergy, n);
     }
     forceFieldEnergy.destroy();
+  }
+
+  /**
+   * The barostat must use the temperature of each molecular dynamics run. This includes a later run at
+   * another temperature with the same instance (e.g., temperature replica exchange).
+   */
+  @Test
+  public void testSimulationTemperature() throws IOException {
+    for (IntegratorEnum integrator : new IntegratorEnum[] {IntegratorEnum.VERLET, IntegratorEnum.STOCHASTIC}) {
+      MolecularAssembly assembly = new PotentialsUtils().openQuietly(writeIdealGas("water", ""));
+      ForceFieldEnergy forceFieldEnergy = assembly.getPotentialEnergy();
+      Barostat barostat = new Barostat(assembly, forceFieldEnergy);
+      assertEquals("Default temperature", 298.15, barostat.getTemperature(), 1.0e-9);
+
+      MolecularDynamics molecularDynamics =
+          new MolecularDynamics(assembly, barostat, null, ThermostatEnum.BUSSI, integrator);
+      for (double temperature : new double[] {100.0, 350.0}) {
+        molecularDynamics.dynamic(2, 1.0, 1.0, 1.0, temperature, true, null);
+        assertEquals("Temperature of the barostat", temperature, barostat.getTemperature(), 1.0e-9);
+      }
+      forceFieldEnergy.destroy();
+    }
   }
 
   /**

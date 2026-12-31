@@ -1231,6 +1231,10 @@ public class MolecularDynamics implements Runnable, Terminatable {
     if (integrator instanceof Stochastic stochastic) {
       stochastic.setTemperature(targetTemperature);
     }
+    // The barostat accepts or rejects moves at the temperature of the simulation.
+    if (barostat != null) {
+      barostat.setTemperature(targetTemperature);
+    }
 
     // Set the step size.
     integrator.setTimeStep(dt);
