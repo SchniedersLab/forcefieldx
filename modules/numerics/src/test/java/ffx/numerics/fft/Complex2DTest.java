@@ -48,7 +48,9 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Random;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.fail;
 
 /**
  * @author Michael J. Schnieders
@@ -80,13 +82,17 @@ public class Complex2DTest extends FFXTest {
     return Arrays.asList(
         new Object[][]{
             {"Test {nx=32, ny=32}", 32, 32},
-            {"Test {ny=45, nz=21}", 45, 21}
+            {"Test {nx=45, ny=21}", 45, 21},
+            {"Test {nx=21, ny=45}", 21, 45},
+            {"Test {nx=2, ny=6}", 2, 6},
+            {"Test {nx=6, ny=2}", 6, 2},
+            {"Test {nx=48, ny=64}", 48, 64}
         });
   }
 
   @Before
   public void setUp() {
-    Random random = new Random();
+    Random random = new Random(1);
     for (int i = 0; i < tot; i++) {
       int index = i * 2;
       double r = random.nextDouble();
@@ -248,5 +254,179 @@ public class Complex2DTest extends FFXTest {
       String message = info + " i = " + i;
       assertEquals(message, orig, actual, tolerance);
     }
+  }
+
+  /**
+   * Compare interleaved transforms to a DFT.
+   */
+  @Test
+  public void testInterleavedMatchesDFT() {
+    compareToDFT(nx, ny, DataLayout2D.INTERLEAVED, 1);
+  }
+
+  /**
+   * Compare interleaved transforms to a DFT for dimensions with prime factors greater than 7.
+   */
+  @Test
+  public void testLargePrimeFactorsMatchDFT() {
+    compareToDFT(22, 13, DataLayout2D.INTERLEAVED, 1);
+  }
+
+  /**
+   * Compare transforms blocked along X to a DFT.
+   */
+  @Test
+  public void testBlockedXMatchesDFT() {
+    compareToDFT(nx, ny, DataLayout2D.BLOCKED_X, nx);
+  }
+
+  /**
+   * Compare transforms blocked by XY-plane to a DFT.
+   */
+  @Test
+  public void testBlockedXYMatchesDFT() {
+    compareToDFT(nx, ny, DataLayout2D.BLOCKED_XY, tot);
+    // Imaginary offsets larger than nX * nY.
+    compareToDFT(nx, ny, DataLayout2D.BLOCKED_XY, tot + 3);
+    compareToDFT(nx, ny, DataLayout2D.BLOCKED_XY, 3 * tot);
+  }
+
+  /**
+   * Compare the 2D DFT to its definition, and check its arguments.
+   */
+  @Test
+  public void testDFT() {
+    int nX = 3;
+    int nY = 4;
+    Random random = new Random(1);
+    double[] input = random.doubles(2 * nX * nY).toArray();
+    double[] original = input.clone();
+    double[] expect = new double[2 * nX * nY];
+    for (int k = 0; k < nX * nY; k++) {
+      for (int i = 0; i < nX * nY; i++) {
+        double angle = -2.0 * Math.PI
+            * ((double) (k % nX) * (i % nX) / nX + (double) (k / nX) * (i / nX) / nY);
+        double cos = Math.cos(angle);
+        double sin = Math.sin(angle);
+        expect[2 * k] += input[2 * i] * cos - input[2 * i + 1] * sin;
+        expect[2 * k + 1] += input[2 * i] * sin + input[2 * i + 1] * cos;
+      }
+    }
+    double[] actual = new double[2 * nX * nY];
+    Complex2D.dft(input, actual, nX, nY);
+    assertArrayEquals(" 2D DFT", expect, actual, 1.0e-12);
+    assertArrayEquals(" 2D DFT input", original, input, 0.0);
+
+    try {
+      Complex2D.dft(input, new double[2 * nX * nY - 2], nX, nY);
+    } catch (IllegalArgumentException e) {
+      return;
+    }
+    fail(" An IllegalArgumentException was expected for an invalid array length.");
+  }
+
+  /**
+   * Unsupported dimensions and imaginary offsets should be rejected.
+   */
+  @Test
+  public void testInvalidArguments() {
+    checkInvalid(1, ny, DataLayout2D.INTERLEAVED, 1);
+    checkInvalid(nx, 1, DataLayout2D.INTERLEAVED, 1);
+    checkInvalid(nx, ny, DataLayout2D.INTERLEAVED, 2);
+    checkInvalid(nx, ny, DataLayout2D.BLOCKED_X, nx + 1);
+    checkInvalid(nx, ny, DataLayout2D.BLOCKED_XY, tot - 1);
+  }
+
+  private static void checkInvalid(int nX, int nY, DataLayout2D layout, int im) {
+    try {
+      new Complex2D(nX, nY, layout, im);
+    } catch (IllegalArgumentException e) {
+      return;
+    }
+    fail(" An IllegalArgumentException was expected for " + nX + " x " + nY + " " + layout + " im=" + im);
+  }
+
+  /**
+   * Compare the forward and inverse FFT to a DFT using each combination of SIMD, packing and tile size.
+   * Values outside the transform are checked to be unchanged.
+   */
+  private static void compareToDFT(int nX, int nY, DataLayout2D layout, int im) {
+    Random random = new Random(1);
+    double[] input = new double[2 * nX * nY];
+    double[] scaled = new double[2 * nX * nY];
+    for (int i = 0; i < input.length; i++) {
+      input[i] = random.nextDouble() - 0.5;
+      // The un-normalized inverse is nX * nY times the input.
+      scaled[i] = input[i] * nX * nY;
+    }
+    double[] dft = new double[2 * nX * nY];
+    Complex2D.dft(input, dft, nX, nY);
+
+    // Tile sizes along X and Y, where 0 computes all FFTs at once.
+    int[][] tiles = {{0, 0}, {1, 1}, {3, 3}, {8, 8}, {4, 0}, {0, 5}};
+    for (int[] tile : tiles) {
+      Complex2D complex2D = createTiled(nX, nY, layout, im, tile[0], tile[1]);
+      for (boolean pack : new boolean[]{false, true}) {
+        complex2D.setPackFFTs(pack);
+        for (boolean useSIMD : new boolean[]{false, true}) {
+          complex2D.setUseSIMD(useSIMD);
+          for (int offset : new int[]{0, 7}) {
+            String message = " " + nX + " x " + nY + " " + layout + " im=" + im + " tiles="
+                + Arrays.toString(tile) + " pack=" + pack + " SIMD=" + useSIMD + " offset=" + offset;
+            double[] actual = embed(input, nX, nY, layout, im, offset);
+            complex2D.fft(actual, offset);
+            assertArrayEquals(message + " forward", embed(dft, nX, nY, layout, im, offset), actual, 1.0e-11);
+
+            // The inverse begins from the DFT, so it does not depend on the forward FFT.
+            actual = embed(dft, nX, nY, layout, im, offset);
+            complex2D.ifft(actual, offset);
+            assertArrayEquals(message + " inverse", embed(scaled, nX, nY, layout, im, offset), actual, 1.0e-10);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Create a Complex2D instance using the requested tile sizes. The original properties are restored.
+   */
+  private static Complex2D createTiled(int nX, int nY, DataLayout2D layout, int im, int tileX, int tileY) {
+    String originalX = System.getProperty("fft.tileX");
+    String originalY = System.getProperty("fft.tileY");
+    try {
+      System.setProperty("fft.tileX", Integer.toString(tileX));
+      System.setProperty("fft.tileY", Integer.toString(tileY));
+      return new Complex2D(nX, nY, layout, im);
+    } finally {
+      restoreProperty("fft.tileX", originalX);
+      restoreProperty("fft.tileY", originalY);
+    }
+  }
+
+  private static void restoreProperty(String key, String value) {
+    if (value == null) {
+      System.clearProperty(key);
+    } else {
+      System.setProperty(key, value);
+    }
+  }
+
+  /**
+   * Embed interleaved values into a larger array that uses the requested layout and offset. All other
+   * locations are set to a sentinel value.
+   */
+  private static double[] embed(double[] values, int nX, int nY, DataLayout2D layout, int im, int offset) {
+    int nextX = layout == DataLayout2D.INTERLEAVED ? 2 : 1;
+    int nextY = layout == DataLayout2D.BLOCKED_XY ? nX : 2 * nX;
+    double[] embedded = new double[offset + nY * nextY + im + 4];
+    Arrays.fill(embedded, -99.0);
+    for (int y = 0; y < nY; y++) {
+      for (int x = 0; x < nX; x++) {
+        int index = offset + x * nextX + y * nextY;
+        embedded[index] = values[2 * (x + nX * y)];
+        embedded[index + im] = values[2 * (x + nX * y) + 1];
+      }
+    }
+    return embedded;
   }
 }

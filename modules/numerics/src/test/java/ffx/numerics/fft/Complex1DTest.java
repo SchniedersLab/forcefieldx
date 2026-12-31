@@ -47,6 +47,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Random;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 
 /**
@@ -81,7 +82,10 @@ public class Complex1DTest extends FFXTest {
             {"Test n = 30", 30},
             {"Test n = 32", 32},
             {"Test n = 38", 38},
-            {"Test n = 45", 45}
+            {"Test n = 45", 45},
+            {"Test n = 128", 128},
+            {"Test n = 1331", 1331},
+            {"Test n = 2431", 2431}
         });
   }
 
@@ -186,6 +190,75 @@ public class Complex1DTest extends FFXTest {
     for (int i = 0; i < 2 * n; i++) {
       assertEquals(info + " blocked round-trip at position: " + i, original[i], actual[i] / n, tolerance);
     }
+  }
+
+  @Test
+  public void testInterleavedMatchesDFT() {
+    compareToDFT(DataLayout1D.INTERLEAVED, 1, 0, 2);
+    // Non-zero offset.
+    compareToDFT(DataLayout1D.INTERLEAVED, 1, 6, 2);
+  }
+
+  @Test
+  public void testBlockedMatchesDFT() {
+    if (!Complex.preferredDimension(n)) {
+      return;
+    }
+    compareToDFT(DataLayout1D.BLOCKED, n, 0, 1);
+    // Non-zero offset.
+    compareToDFT(DataLayout1D.BLOCKED, n, 5, 1);
+    // Imaginary offset larger than n.
+    compareToDFT(DataLayout1D.BLOCKED, n + 3, 0, 1);
+    compareToDFT(DataLayout1D.BLOCKED, 2 * n, 5, 1);
+  }
+
+  @Test(expected = IllegalArgumentException.class)
+  public void testInvalidLength() {
+    new Complex1D(1);
+  }
+
+  /**
+   * Compare the forward and inverse FFT to a DFT (with and without SIMD), and check that
+   * values outside the transform are not modified.
+   */
+  private void compareToDFT(DataLayout1D layout, int im, int offset, int stride) {
+    double tolerance = 1.0e-10;
+    double[] input = createRandomComplexData();
+    double[] dft = new double[2 * n];
+    Complex.dft(input, dft);
+
+    for (boolean useSIMD : new boolean[]{false, true}) {
+      String message = info + " " + layout + " im=" + im + " offset=" + offset + " SIMD=" + useSIMD;
+      Complex1D complex1D = new Complex1D(n, layout, im);
+      complex1D.setUseSIMD(useSIMD);
+      int length = offset + stride * n + im + 4;
+
+      double[] actual = embed(input, length, im, offset, stride);
+      complex1D.fft(actual, offset, stride);
+      assertArrayEquals(message + " forward", embed(dft, length, im, offset, stride), actual, tolerance);
+
+      // The inverse of the DFT is n times the input.
+      actual = embed(dft, length, im, offset, stride);
+      complex1D.ifft(actual, offset, stride);
+      double[] scaled = input.clone();
+      for (int i = 0; i < 2 * n; i++) {
+        scaled[i] *= n;
+      }
+      assertArrayEquals(message + " inverse", embed(scaled, length, im, offset, stride), actual, n * tolerance);
+    }
+  }
+
+  /**
+   * Embed interleaved complex data into a larger array that is otherwise filled with a sentinel value.
+   */
+  private double[] embed(double[] complexData, int length, int im, int offset, int stride) {
+    double[] data = new double[length];
+    Arrays.fill(data, -99.0);
+    for (int i = 0; i < n; i++) {
+      data[offset + stride * i] = complexData[2 * i];
+      data[offset + stride * i + im] = complexData[2 * i + 1];
+    }
+    return data;
   }
 
   private double[] createRandomComplexData() {

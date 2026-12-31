@@ -41,10 +41,12 @@ import edu.rit.pj.IntegerForLoop;
 import edu.rit.pj.ParallelRegion;
 import edu.rit.pj.ParallelTeam;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import static java.lang.Math.max;
 import static java.lang.Math.min;
+import static java.lang.System.arraycopy;
 
 /**
  * Compute the 2D FFT of complex, double precision input of arbitrary dimensions
@@ -68,7 +70,7 @@ import static java.lang.Math.min;
  * and for BLOCKED_XY <br>
  * nextX = 1<br>
  * nextY = nX<br>
- * im = nX*nY<br>
+ * im .GE. nX*nY<br>
  *
  * @author Michal J. Schnieders
  * @see Complex
@@ -143,19 +145,21 @@ public class Complex2D {
    */
   private final int ii;
   /**
-   * The offset between any real value and its corresponding imaginary value for the packed data.
+   * True if the input has the same layout as the packed data, which allows all FFTs to be computed at once.
+   * This is false for BLOCKED_X, or for BLOCKED_XY with an imaginary offset greater than nX*nY. In these
+   * cases, the packed FFTs always use the tile methods to load and store the data.
    */
-  private final int im;
+  private final boolean contiguous;
   /**
    * For FFTs along X, the offset between any real value and its corresponding
    * imaginary value for tiled data.
-   * This will be 1 for interleaved or nX for blocked.
+   * This will be 1 for interleaved or nX * nFFTX for blocked.
    */
   private final int imX;
   /**
    * For FFTs along Y, the offset between any real value and its corresponding
    * imaginary value for tiled data.
-   * This will be 1 for interleaved or nY for blocked.
+   * This will be 1 for interleaved or nY * nFFTY for blocked.
    */
   private final int imY;
   /**
@@ -180,12 +184,18 @@ public class Complex2D {
   /**
    * Create a new 2D Complex FFT.
    *
-   * @param nX       The number of points in the X dimension.
-   * @param nY       The number of points in the Y dimension.
+   * @param nX       The number of points in the X dimension (at least 2).
+   * @param nY       The number of points in the Y dimension (at least 2).
    * @param layout   The data layout.
-   * @param imOffset The offset between real and imaginary values.
+   * @param imOffset The offset between real and imaginary values. This must be 1 for INTERLEAVED,
+   *                 nX for BLOCKED_X, or at least nX*nY for BLOCKED_XY.
+   * @throws IllegalArgumentException if a dimension, the layout or the imaginary offset is not supported.
    */
   public Complex2D(int nX, int nY, DataLayout2D layout, int imOffset) {
+    if (nX < 2 || nY < 2) {
+      throw new IllegalArgumentException(
+          " The dimensions of a 2D FFT must be at least 2: " + nX + " x " + nY);
+    }
     this.nX = nX;
     this.nY = nY;
     this.externalIm = imOffset;
@@ -213,8 +223,10 @@ public class Complex2D {
       nFFTY = dY;
     }
 
+    boolean validIm;
     if (layout == DataLayout2D.INTERLEAVED) {
-      im = 1;
+      validIm = externalIm == 1;
+      contiguous = true;
       imX = 1;
       imY = 1;
       ii = 2;
@@ -222,41 +234,28 @@ public class Complex2D {
       nextY = 2 * nX;
       trNextY = 2;
       trNextX = 2 * nY;
-    } else if (layout == DataLayout2D.BLOCKED_X) {
-      im = nX;
-      if (nFFTX == nX) {
-        // All at once.
-        imX = nX;
+    } else if (layout == DataLayout2D.BLOCKED_X || layout == DataLayout2D.BLOCKED_XY) {
+      if (layout == DataLayout2D.BLOCKED_X) {
+        validIm = externalIm == nX;
+        contiguous = false;
+        nextY = 2 * nX;
       } else {
-        // Internal tiles using BLOCKED_XY
-        imX = nX * nFFTX;
+        validIm = externalIm >= nX * nY;
+        contiguous = externalIm == nX * nY;
+        nextY = nX;
       }
-      if (nFFTY == nY) {
-        // All at once.
-        imY = nX;
-      } else {
-        // Internal Tiles using BLOCKED_XY
-        imY = nY * nFFTY;
-      }
+      // Packed data stores all real values followed by all imaginary values.
+      imX = nX * nFFTX;
+      imY = nY * nFFTY;
       ii = 1;
       nextX = 1;
-      nextY = 2 * nX;
-      trNextY = 1;
-      trNextX = 2 * nY;
-    } else if (layout == DataLayout2D.BLOCKED_XY) {
-      im = nX * nY;
-      imX = nX * nFFTX;   // Packed, FFT along X
-      imY = nY * nFFTY;   // Packed, FFT along Y
-      ii = 1;
-      nextX = 1;
-      nextY = nX;
       trNextY = 1;
       trNextX = nY;
     } else {
       throw new IllegalArgumentException(" Unsupported data layout: " + layout);
     }
 
-    if (this.externalIm != im) {
+    if (!validIm) {
       throw new IllegalArgumentException(" Unsupported im offset: " + imOffset);
     }
 
@@ -285,9 +284,9 @@ public class Complex2D {
     }
 
     // Create 1D FFTs that will be used for computing 1 FFT at a time.
-    fftX = new Complex(nX, layout1D, im);
+    fftX = new Complex(nX, layout1D, externalIm);
     fftX.setUseSIMD(useSIMD);
-    fftY = new Complex(nY, layout1D, im);
+    fftY = new Complex(nY, layout1D, externalIm);
     fftY.setUseSIMD(useSIMD);
 
     // Create 1D FFTs that will be used for computing more than 1 FFT at a time.
@@ -334,7 +333,7 @@ public class Complex2D {
   /**
    * Compute the 2D FFT.
    *
-   * @param input The input array must be of size 2 * nX * nY.
+   * @param input The input array, with values located as described by the data layout.
    * @param index The offset into the input array of the first element.
    */
   public void fft(final double[] input, int index) {
@@ -346,7 +345,7 @@ public class Complex2D {
         fftY.fft(input, offset, nextY);
       }
     } else {
-      if (nFFTY == nX) {
+      if (contiguous && nFFTY == nX) {
         fftYTile.fft(input, index, ii);
       } else {
         for (int x = 0; x < nX; x += nFFTY) {
@@ -355,7 +354,7 @@ public class Complex2D {
           setFFTYTile(input, index, tile, x, nFFTY);
         }
       }
-      if (nFFTX == nY) {
+      if (contiguous && nFFTX == nY) {
         transpose(input, index);
         fftXTile.fft(tile, 0, ii);
         unTranspose(input, index);
@@ -372,7 +371,7 @@ public class Complex2D {
   /**
    * Compute the 2D IFFT.
    *
-   * @param input The input array must be of size 2 * nX * nY.
+   * @param input The input array, with values located as described by the data layout.
    * @param index The offset into the input array of the first element.
    */
   public void ifft(final double[] input, int index) {
@@ -384,7 +383,7 @@ public class Complex2D {
         fftY.ifft(input, offset, nextY);
       }
     } else {
-      if (nFFTY == nX) {
+      if (contiguous && nFFTY == nX) {
         fftYTile.ifft(input, index, ii);
       } else {
         for (int x = 0; x < nX; x += nFFTY) {
@@ -393,7 +392,7 @@ public class Complex2D {
           setFFTYTile(input, index, tile, x, nFFTY);
         }
       }
-      if (nFFTX == nY) {
+      if (contiguous && nFFTX == nY) {
         transpose(input, index);
         fftXTile.ifft(tile, 0, ii);
         unTranspose(input, index);
@@ -594,9 +593,9 @@ public class Complex2D {
 //        double imag2 = input[i2 + externalIm];
 //        // Contiguous storage into the packed array.
 //        tile[index] = real1;
-//        tile[index + im] = imag1;
+//        tile[index + imX] = imag1;
 //        tile[index + ii] = real2;
-//        tile[index + ii + im] = imag2;
+//        tile[index + ii + imX] = imag2;
 //      }
       for (; y < nY - 3; y += 4, index += 4*ii) {
         int i1 = dx + y * nextY;
@@ -616,20 +615,20 @@ public class Complex2D {
         int ii2 = ii + ii;
         int ii3 = ii2 + ii;
         tile[index] = real1;
-        tile[index + im] = imag1;
+        tile[index + imX] = imag1;
         tile[index + ii] = real2;
-        tile[index + ii + im] = imag2;
+        tile[index + ii + imX] = imag2;
         tile[index + ii2] = real3;
-        tile[index + ii2 + im] = imag3;
+        tile[index + ii2 + imX] = imag3;
         tile[index + ii3] = real4;
-        tile[index + ii3 + im] = imag4;
+        tile[index + ii3 + imX] = imag4;
       }
       for (; y < nY; y++, index += ii) {
         double real = input[dx + y * nextY];
         double imag = input[dx + y * nextY + externalIm];
         // Contiguous storage into the packed array.
         tile[index] = real;
-        tile[index + im] = imag;
+        tile[index + imX] = imag;
       }
     }
   }
@@ -658,9 +657,9 @@ public class Complex2D {
 //        int i1 = dy + x * trNextX;
 //        int i2 = i1 + trNextX;
 //        double real1 = tile[i1];
-//        double imag1 = tile[i1 + im];
+//        double imag1 = tile[i1 + imX];
 //        double real2 = tile[i2];
-//        double imag2 = tile[i2 + im];
+//        double imag2 = tile[i2 + imX];
 //        // Contiguous storage into the output array.
 //        output[index] = real1;
 //        output[index + externalIm] = imag1;
@@ -673,13 +672,13 @@ public class Complex2D {
         int i3 = i2 + trNextX;
         int i4 = i3 + trNextX;
         double real1 = tile[i1];
-        double imag1 = tile[i1 + im];
+        double imag1 = tile[i1 + imX];
         double real2 = tile[i2];
-        double imag2 = tile[i2 + im];
+        double imag2 = tile[i2 + imX];
         double real3 = tile[i3];
-        double imag3 = tile[i3 + im];
+        double imag3 = tile[i3 + imX];
         double real4 = tile[i4];
-        double imag4 = tile[i4 + im];
+        double imag4 = tile[i4 + imX];
         // Contiguous storage into the output array.
         int ii2 = ii + ii;
         int ii3 = ii2 + ii;
@@ -694,10 +693,62 @@ public class Complex2D {
       }
       for (; x < nX; x++, index += ii) {
         double real = tile[dy + x * trNextX];
-        double imag = tile[dy + x * trNextX + im];
+        double imag = tile[dy + x * trNextX + imX];
         // Contiguous storage into the output array.
         output[index] = real;
         output[index + externalIm] = imag;
+      }
+    }
+  }
+
+  /**
+   * Compute an un-normalized forward 2D DFT of interleaved data, which can be used to test the FFT.
+   * <p>
+   * Both arrays are interleaved with X varying fastest:
+   * <PRE>
+   * Re(d[x, y]) = data[2*(x + nX*y)]
+   * Im(d[x, y]) = data[2*(x + nX*y) + 1]
+   * </PRE>
+   * This is a slow reference method that applies {@link Complex#dft(double[], double[])} along each axis.
+   * The cost is proportional to nX*nY*(nX + nY), so the fft method should be used in practice.
+   *
+   * @param in  The input array of length 2 * nX * nY, which is not modified.
+   * @param out The output array of length 2 * nX * nY.
+   * @param nX  The number of points in the X dimension.
+   * @param nY  The number of points in the Y dimension.
+   * @throws IllegalArgumentException if an array length does not match the dimensions.
+   */
+  public static void dft(double[] in, double[] out, int nX, int nY) {
+    int length = 2 * nX * nY;
+    if (nX < 1 || nY < 1 || in.length != length || out.length != length) {
+      throw new IllegalArgumentException(
+          " The DFT array lengths (" + in.length + ", " + out.length
+              + ") do not match the dimensions " + nX + " x " + nY);
+    }
+
+    // DFTs along X.
+    int nextY = 2 * nX;
+    double[] result = new double[nextY];
+    for (int y = 0; y < nY; y++) {
+      int offset = y * nextY;
+      Complex.dft(Arrays.copyOfRange(in, offset, offset + nextY), result);
+      arraycopy(result, 0, out, offset, nextY);
+    }
+
+    // DFTs along Y.
+    double[] column = new double[2 * nY];
+    result = new double[2 * nY];
+    for (int x = 0; x < nX; x++) {
+      for (int y = 0; y < nY; y++) {
+        int index = 2 * x + y * nextY;
+        column[2 * y] = out[index];
+        column[2 * y + 1] = out[index + 1];
+      }
+      Complex.dft(column, result);
+      for (int y = 0; y < nY; y++) {
+        int index = 2 * x + y * nextY;
+        out[index] = result[2 * y];
+        out[index + 1] = result[2 * y + 1];
       }
     }
   }
@@ -715,7 +766,7 @@ public class Complex2D {
     boolean blocked = false;
     try {
       dimNotFinal = Integer.parseInt(args[0]);
-      if (dimNotFinal < 1) {
+      if (dimNotFinal < 2) {
         dimNotFinal = 128;
       }
       reps = Integer.parseInt(args[1]);

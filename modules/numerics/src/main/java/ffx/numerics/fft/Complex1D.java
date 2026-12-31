@@ -145,6 +145,9 @@ public class Complex1D {
    * @param imOffset   Offset to the imaginary part of each complex number relative to its real part.
    */
   public Complex1D(int n, DataLayout1D dataLayout, int imOffset) {
+    if (n < 2) {
+      throw new IllegalArgumentException(" The FFT length must be at least 2: " + n);
+    }
     this.n = n;
     this.dataLayout = dataLayout;
     this.externalIm = imOffset;
@@ -228,6 +231,7 @@ public class Complex1D {
    * @param useSIMD True to use SIMD operators.
    */
   public void setUseSIMD(boolean useSIMD) {
+    this.useSIMD = useSIMD;
     fftX.setUseSIMD(useSIMD);
     if (fftY != null) {
       fftY.setUseSIMD(useSIMD);
@@ -248,6 +252,7 @@ public class Complex1D {
    * @param data   an array of double.
    * @param offset the offset to the beginning of the data.
    * @param stride the stride between data points.
+   *               If n has more than one factor, this must be 2 for interleaved data or 1 for blocked data.
    */
   public void fft(double[] data, int offset, int stride) {
     if (nY == 1) {
@@ -262,7 +267,13 @@ public class Complex1D {
     }
 
     // STEP 2: Perform nX FFTs of size nY.
-    fftY.fft(data, offset, stride);
+    if (externalIm == internalIm) {
+      // The data is contiguous.
+      fftY.fft(data, offset, stride);
+    } else {
+      // The data must be packed: points are separated by nextY and FFTs are separated by nextX.
+      fftY.fft(data, offset, nextY, nextX);
+    }
 
     // STEP 3: Apply twiddle factors while transposing.
     transpose(data, offset);
@@ -286,6 +297,7 @@ public class Complex1D {
    * @param data   an array of double.
    * @param offset the offset to the beginning of the data.
    * @param stride the stride between data points.
+   *               If n has more than one factor, this must be 2 for interleaved data or 1 for blocked data.
    */
   public void ifft(double[] data, int offset, int stride) {
     if (nY == 1) {
@@ -309,7 +321,13 @@ public class Complex1D {
     unTransposeIntermediate(data, offset);
 
     // STEP 5: Perform nX inverse FFTs of size nY.
-    fftY.ifft(data, offset, stride);
+    if (externalIm == internalIm) {
+      // The data is contiguous.
+      fftY.ifft(data, offset, stride);
+    } else {
+      // The data must be packed: points are separated by nextY and FFTs are separated by nextX.
+      fftY.ifft(data, offset, nextY, nextX);
+    }
   }
 
   /**
@@ -474,7 +492,7 @@ public class Complex1D {
     int reps = 5;
     try {
       dimNotFinal = Integer.parseInt(args[0]);
-      if (dimNotFinal < 1) {
+      if (dimNotFinal < 2) {
         dimNotFinal = 128;
       }
       reps = Integer.parseInt(args[1]);

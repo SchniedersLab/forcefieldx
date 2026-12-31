@@ -37,6 +37,10 @@
 // ******************************************************************************
 package ffx.numerics.fft;
 
+import java.util.Arrays;
+
+import static java.lang.System.arraycopy;
+
 /**
  * Compute the 3D FFT of complex, double precision input of arbitrary dimensions via 1D Mixed Radix
  * FFTs.
@@ -294,6 +298,59 @@ public class Complex3D {
       case BLOCKED_XY -> i + nX * (j + 2 * nY * k);
       case BLOCKED_XYZ -> i + nX * (j + nY * k);
     };
+  }
+
+  /**
+   * Compute an un-normalized forward 3D DFT of interleaved data, which can be used to test the FFT.
+   * <p>
+   * Both arrays are interleaved with X varying fastest:
+   * <PRE>
+   * Re(d[x, y, z]) = data[2*(x + nX*(y + nY*z))]
+   * Im(d[x, y, z]) = data[2*(x + nX*(y + nY*z)) + 1]
+   * </PRE>
+   * This is a slow reference method that applies {@link Complex#dft(double[], double[])} along each axis.
+   * The cost is proportional to nX*nY*nZ*(nX + nY + nZ), so the fft method should be used in practice.
+   *
+   * @param in  The input array of length 2 * nX * nY * nZ, which is not modified.
+   * @param out The output array of length 2 * nX * nY * nZ.
+   * @param nX  The number of points in the X dimension.
+   * @param nY  The number of points in the Y dimension.
+   * @param nZ  The number of points in the Z dimension.
+   * @throws IllegalArgumentException if an array length does not match the dimensions.
+   */
+  public static void dft(double[] in, double[] out, int nX, int nY, int nZ) {
+    int length = 2 * nX * nY * nZ;
+    if (nX < 1 || nY < 1 || nZ < 1 || in.length != length || out.length != length) {
+      throw new IllegalArgumentException(
+          " The DFT array lengths (" + in.length + ", " + out.length
+              + ") do not match the dimensions " + nX + " x " + nY + " x " + nZ);
+    }
+
+    // 2D DFTs for each XY-plane.
+    int nextZ = 2 * nX * nY;
+    double[] plane = new double[nextZ];
+    for (int z = 0; z < nZ; z++) {
+      int offset = z * nextZ;
+      Complex2D.dft(Arrays.copyOfRange(in, offset, offset + nextZ), plane, nX, nY);
+      arraycopy(plane, 0, out, offset, nextZ);
+    }
+
+    // DFTs along Z.
+    double[] column = new double[2 * nZ];
+    double[] result = new double[2 * nZ];
+    for (int xy = 0; xy < nextZ; xy += 2) {
+      for (int z = 0; z < nZ; z++) {
+        int index = xy + z * nextZ;
+        column[2 * z] = out[index];
+        column[2 * z + 1] = out[index + 1];
+      }
+      Complex.dft(column, result);
+      for (int z = 0; z < nZ; z++) {
+        int index = xy + z * nextZ;
+        out[index] = result[2 * z];
+        out[index + 1] = result[2 * z + 1];
+      }
+    }
   }
 
   /**

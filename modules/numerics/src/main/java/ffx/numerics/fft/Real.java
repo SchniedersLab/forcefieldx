@@ -43,7 +43,15 @@ import static org.apache.commons.math3.util.FastMath.cos;
 import static org.apache.commons.math3.util.FastMath.sin;
 
 /**
- * Compute the FFT of real, double precision data of arbitrary length n using a Complex transform.
+ * Compute the FFT of real, double precision data of even length n (n .GE. 4) using a Complex
+ * transform of length n/2.
+ * <p>
+ * All transforms are in-place and require n + 2 values beginning at the supplied offset.
+ * <PRE>
+ * Real space: x[i] = data[offset + i] for i = 0 .. n-1 (the final 2 values are padding).
+ * Frequency space: Re(X[k]) = data[offset + 2*k] and Im(X[k]) = data[offset + 2*k + 1] for k = 0 .. n/2.
+ * </PRE>
+ * The remaining frequency space values are defined by symmetry: X[n-k] = conjugate(X[k]).
  *
  * @author Michal J. Schnieders<br> Derived from: <br> Bruce R. Miller bruce.miller@nist.gov <br>
  * Contribution of the National Institute of Standards and Technology, not subject to copyright.
@@ -66,29 +74,45 @@ public class Real {
   private final Complex complexFFT;
   private final int n;
   private final int halfN;
-  private final double cosTheta;
-  private final double sinTheta;
+  /**
+   * Cached values of cos(2*PI*i/n) for i = 0 .. n/2-1.
+   */
+  private final double[] cosines;
+  /**
+   * Cached values of sin(2*PI*i/n) for i = 0 .. n/2-1.
+   */
+  private final double[] sines;
   private final double[] work;
 
   /**
    * Constructs a Complex FFT of length (n / 2) for real data of length n.
    *
-   * @param n the length of the real data.
+   * @param n the length of the real data, which must be even and at least 4.
+   * @throws IllegalArgumentException if n is odd or less than 4.
    */
   public Real(int n) {
+    if (n < 4 || n % 2 != 0) {
+      throw new IllegalArgumentException(
+          " The length of a real FFT must be even and at least 4: " + n);
+    }
     this.n = n;
     halfN = n / 2;
-    double theta = PI / halfN;
-    cosTheta = cos(theta);
-    sinTheta = sin(theta);
+    // Compute each twiddle factor directly, rather than by recurrence, to avoid accumulating round-off.
+    cosines = new double[halfN];
+    sines = new double[halfN];
+    for (int i = 0; i < halfN; i++) {
+      double theta = PI * i / halfN;
+      cosines[i] = cos(theta);
+      sines[i] = sin(theta);
+    }
     complexFFT = new Complex(halfN);
     work = new double[n + 2];
   }
 
   /**
-   * fft
+   * Compute the forward FFT of real data, leaving the n/2 + 1 unique complex values in data.
    *
-   * @param data   Input data.
+   * @param data   Input data, which must contain n + 2 values beginning at the offset.
    * @param offset Offset to the beginning of the data.
    */
   public void fft(double[] data, int offset) {
@@ -97,9 +121,10 @@ public class Real {
   }
 
   /**
-   * ifft
+   * Compute the (un-normalized) inverse FFT, leaving n real values in data. The result is n times the
+   * normalized inverse. The final 2 values (the padding) are not meaningful upon return.
    *
-   * @param data   Input data.
+   * @param data   Input data, which must contain n + 2 values beginning at the offset.
    * @param offset Offset to the beginning of the data.
    */
   public void ifft(double[] data, int offset) {
@@ -113,9 +138,10 @@ public class Real {
   }
 
   /**
-   * inverse
+   * Compute the normalized inverse FFT, leaving n real values in data. The final 2 values (the
+   * padding) are not meaningful upon return.
    *
-   * @param data   Input data.
+   * @param data   Input data, which must contain n + 2 values beginning at the offset.
    * @param offset Offset to the beginning of the data.
    */
   public void inverse(double[] data, int offset) {
@@ -147,8 +173,6 @@ public class Real {
    */
   private void unpack(double[] data, int offset) {
     arraycopy(data, offset, work, 0, n);
-    double wrs = cosTheta;
-    double wis = -sinTheta;
     final double d0 = work[0];
     final double d1 = work[1];
     final int on = offset + n;
@@ -157,9 +181,9 @@ public class Real {
     data[o1] = 0.0;
     data[on] = d0 - d1;
     data[on + 1] = 0.0;
-    double wr = wrs;
-    double wi = wis;
     for (int i = 1; i < halfN; i++) {
+      double wr = cosines[i];
+      double wi = -sines[i];
       int i1 = 2 * i;
       double rk = work[i1];
       double ik = work[i1 + 1];
@@ -174,9 +198,6 @@ public class Real {
       double fi = s1i + wi * s2r + wr * s2i;
       data[i1 + offset] = fr;
       data[i1 + 1 + offset] = fi;
-      double wrp = wr;
-      wr = wr * wrs - wi * wis;
-      wi = wrp * wis + wi * wrs;
     }
   }
 
@@ -188,11 +209,9 @@ public class Real {
    */
   private void pack(double[] data, int offset) {
     arraycopy(data, offset, work, 0, n + 2);
-    double wrs = cosTheta;
-    double wis = sinTheta;
-    double wr = 1.0;
-    double wi = 0.0;
     for (int i = 0; i < halfN; i++) {
+      double wr = cosines[i];
+      double wi = sines[i];
       int i1 = 2 * i;
       double fkr = work[i1];
       double fki = work[i1 + 1];
@@ -207,9 +226,6 @@ public class Real {
       double fi = s2r * wi + s2i * wr;
       data[i1 + offset] = 0.5 * (s1r - fi);
       data[i1 + 1 + offset] = 0.5 * (s1i + fr);
-      double wrp = wr;
-      wr = wr * wrs - wi * wis;
-      wi = wrp * wis + wi * wrs;
     }
   }
 }
