@@ -38,7 +38,9 @@
 package ffx.numerics.fft;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.fail;
 
+import edu.rit.pj.IntegerSchedule;
 import edu.rit.pj.ParallelTeam;
 import java.util.Arrays;
 import java.util.Collection;
@@ -87,13 +89,14 @@ public class Real3DParallelTest extends FFXTest {
           {"Test nx=32, ny=32, nz=32, nCPUs=1}", 32, 32, 32, 1},
           {"Test nx=32, ny=32, nz=32, nCPUs=2}", 32, 32, 32, 2},
           {"Test nx=32, ny=45, nz=21, nCPUs=1}", 32, 45, 21, 1},
-          {"Test nx=32, ny=45, nz=21, nCPUs=2}", 32, 45, 21, 2}
+          {"Test nx=32, ny=45, nz=21, nCPUs=2}", 32, 45, 21, 2},
+          {"Test nx=8, ny=5, nz=6, nCPUs=3}", 8, 5, 6, 3}
         });
   }
 
   @Before
   public void setUp() {
-    Random random = new Random();
+    Random random = new Random(1);
     int paddedIndex = 0;
     int index = 0;
     for (int z = 0; z < nz; z++) {
@@ -151,6 +154,34 @@ public class Real3DParallelTest extends FFXTest {
         }
         paddedIndex += 2;
       }
+    }
+  }
+
+  /** Compare the FFT, inverse FFT and convolution to a DFT for several schedules. */
+  @Test
+  public void testMatchesDFT() {
+    // A null schedule selects the default.
+    IntegerSchedule[] schedules = {
+        null, IntegerSchedule.fixed(), IntegerSchedule.dynamic(), IntegerSchedule.guided()};
+    String[] names = {"default", "fixed", "dynamic", "guided"};
+    for (int i = 0; i < schedules.length; i++) {
+      Real3DParallel real3D = new Real3DParallel(nx, ny, nz, parallelTeam, schedules[i]);
+      Real3DTest.compareToDFT(info + " " + names[i] + " schedule", nx, ny, nz,
+          real3D::setRecip, real3D::fft, real3D::ifft, real3D::convolution);
+    }
+  }
+
+  /** Unsupported dimensions should be rejected. */
+  @Test
+  public void testInvalidDimensions() {
+    int[][] dimensions = {{2, ny, nz}, {5, ny, nz}, {nx, 1, nz}, {nx, ny, 1}, {0, ny, nz}};
+    for (int[] d : dimensions) {
+      try {
+        new Real3DParallel(d[0], d[1], d[2], parallelTeam);
+      } catch (IllegalArgumentException e) {
+        continue;
+      }
+      fail(" An IllegalArgumentException was expected for " + Arrays.toString(d));
     }
   }
 }

@@ -50,17 +50,38 @@ import java.util.logging.Logger;
 import static java.util.Objects.requireNonNullElseGet;
 
 /**
- * Compute the 3D FFT of real, double precision input of arbitrary dimensions in parallel.
+ * Compute the 3D FFT of real, double precision input in parallel. The X-dimension must be even and at
+ * least 4, while the Y- and Z-dimensions must be at least 2.
+ * <p>
+ * All transforms are in-place and require an array of size (nX + 2) * nY * nZ. The real space and
+ * frequency space data layouts are described by {@link Real3D}.
  *
  * @author Michal J. Schnieders
  * @see Real
+ * @see Real3D
  * @since 1.0
  */
 public class Real3DParallel {
 
   private static final Logger logger = Logger.getLogger(Real3DParallel.class.getName());
-  private final int nX, nY, nZ, nZ2, nX1;
-  private final int n, nextX, nextY, nextZ;
+  /**
+   * The X-dimension of the real space data.
+   */
+  private final int n;
+  /**
+   * Half of the X-dimension (n / 2), which is the index of the last frequency along X.
+   */
+  private final int halfNX;
+  /**
+   * The number of complex values stored along the X-dimension (n / 2 + 1).
+   */
+  private final int nX1;
+  private final int nY, nZ;
+  /**
+   * The length of the work array for transforms along Z (2 * nZ).
+   */
+  private final int nZ2;
+  private final int nextX, nextY, nextZ;
   private final ParallelTeam parallelTeam;
   private final int threadCount;
   private final ParallelIFFT parallelIFFT;
@@ -72,48 +93,36 @@ public class Real3DParallel {
   /**
    * Initialize the FFT for real input.
    *
-   * @param nX           X-dimension.
-   * @param nY           Y-dimension.
-   * @param nZ           Z-dimension.
+   * @param nX           X-dimension (even and at least 4).
+   * @param nY           Y-dimension (at least 2).
+   * @param nZ           Z-dimension (at least 2).
    * @param parallelTeam a {@link edu.rit.pj.ParallelTeam} object.
+   * @throws IllegalArgumentException if a dimension is not supported.
    * @since 1.0
    */
   public Real3DParallel(int nX, int nY, int nZ, ParallelTeam parallelTeam) {
-    this.nX = nX / 2;
-    this.nY = nY;
-    this.nZ = nZ;
-    this.parallelTeam = parallelTeam;
-    n = nX;
-    nX1 = this.nX + 1;
-    nZ2 = this.nZ * 2;
-    nextX = 2;
-    nextY = n + 2;
-    nextZ = nextY * nY;
-    recip = new double[nX1 * nY * nZ];
-    threadCount = parallelTeam.getThreadCount();
-    parallelFFT = new ParallelFFT();
-    parallelIFFT = new ParallelIFFT();
-    parallelConvolution = new ParallelConvolution();
-    schedule = IntegerSchedule.fixed();
+    this(nX, nY, nZ, parallelTeam, null);
   }
 
   /**
    * Initialize the FFT for real input.
    *
-   * @param nX              X-dimension.
-   * @param nY              Y-dimension.
-   * @param nZ              Z-dimension.
+   * @param nX              X-dimension (even and at least 4).
+   * @param nY              Y-dimension (at least 2).
+   * @param nZ              Z-dimension (at least 2).
    * @param parallelTeam    The ParallelTeam that will execute the transforms.
-   * @param integerSchedule The IntegerSchedule to use.
+   * @param integerSchedule The IntegerSchedule to use (a fixed schedule is used if this is null).
+   * @throws IllegalArgumentException if a dimension is not supported.
    * @since 1.0
    */
   public Real3DParallel(int nX, int nY, int nZ, ParallelTeam parallelTeam, @Nullable IntegerSchedule integerSchedule) {
-    this.nX = nX / 2;
+    Real3D.checkDimensions(nX, nY, nZ);
+    halfNX = nX / 2;
     this.nY = nY;
     this.nZ = nZ;
     this.parallelTeam = parallelTeam;
     n = nX;
-    nX1 = this.nX + 1;
+    nX1 = halfNX + 1;
     nZ2 = this.nZ * 2;
     nextX = 2;
     nextY = n + 2;
@@ -138,7 +147,7 @@ public class Real3DParallel {
     int reps = 5;
     try {
       dimNotFinal = Integer.parseInt(args[0]);
-      if (dimNotFinal < 1) {
+      if (dimNotFinal < 4) {
         dimNotFinal = 100;
       }
       nCPU = Integer.parseInt(args[1]);
@@ -248,7 +257,9 @@ public class Real3DParallel {
   }
 
   /**
-   * Compute a convolution in parallel.
+   * Compute the 3D FFT, multiply by the reciprocal space data, and compute the inverse 3D FFT in
+   * parallel. The result is not normalized (it is nX * nY * nZ times the normalized convolution), and
+   * the padding values are not meaningful upon return.
    *
    * @param input The input array must be of size (nX + 2) * nY * nZ.
    * @since 1.0
@@ -265,7 +276,7 @@ public class Real3DParallel {
   }
 
   /**
-   * Compute the 3D FFT.
+   * Compute the 3D FFT, leaving the unique half of the frequency space values in the input array.
    *
    * @param input The input array must be of size (nX + 2) * nY * nZ.
    * @since 1.0
@@ -282,7 +293,8 @@ public class Real3DParallel {
   }
 
   /**
-   * Compute the inverse 3D FFT.
+   * Compute the (un-normalized) inverse 3D FFT. The result is nX * nY * nZ times the normalized
+   * inverse, and the padding values are not meaningful upon return.
    *
    * @param input The input array must be of size (nX + 2) * nY * nZ.
    * @since 1.0
@@ -299,7 +311,8 @@ public class Real3DParallel {
   }
 
   /**
-   * Setter for the field <code>recip</code>.
+   * Set the reciprocal space data used by the convolution method. The required order and symmetry
+   * are described by {@link Real3D#setRecip(double[])}.
    *
    * @param recip The recip array must be of size [(nX/2 + 1) * nY * nZ].
    */
@@ -344,8 +357,8 @@ public class Real3DParallel {
       fftZLoop[threadIndex].input = input;
       try {
         execute(0, nZm1, fftXYLoop[threadIndex]);
-        // There are nX + 1 frequencies.
-        execute(0, nX, fftZLoop[threadIndex]);
+        // There are n/2 + 1 frequencies along X.
+        execute(0, halfNX, fftZLoop[threadIndex]);
       } catch (Exception e) {
         logger.severe(e.toString());
       }
@@ -444,8 +457,8 @@ public class Real3DParallel {
       ifftXYLoop[threadIndex].input = input;
       ifftZLoop[threadIndex].input = input;
       try {
-        // There are xDim + 1 frequencies.
-        execute(0, nX, ifftZLoop[threadIndex]);
+        // There are n/2 + 1 frequencies along X.
+        execute(0, halfNX, ifftZLoop[threadIndex]);
         execute(0, nZm1, ifftXYLoop[threadIndex]);
       } catch (Exception e) {
         logger.severe(e.toString());

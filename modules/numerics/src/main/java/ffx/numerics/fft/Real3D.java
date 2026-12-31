@@ -38,7 +38,19 @@
 package ffx.numerics.fft;
 
 /**
- * Compute the 3D FFT of real, double precision input of arbitrary dimensions.
+ * Compute the 3D FFT of real, double precision input. The X-dimension must be even and at least 4,
+ * while the Y- and Z-dimensions must be at least 2.
+ * <p>
+ * All transforms are in-place and require an array of size (nX + 2) * nY * nZ.
+ * <PRE>
+ * Real space for x = 0 .. nX-1 (the final 2 values along X are padding):
+ * d[x, y, z] = data[x + (nX + 2)*(y + nY*z)]
+ * Frequency space for kx = 0 .. nX/2:
+ * Re(D[kx, ky, kz]) = data[2*kx + (nX + 2)*(ky + nY*kz)]
+ * Im(D[kx, ky, kz]) = data[2*kx + (nX + 2)*(ky + nY*kz) + 1]
+ * </PRE>
+ * The remaining frequency space values are defined by symmetry: D[-k] = conjugate(D[k]), where each
+ * index is periodic.
  *
  * @author Michal J. Schnieders
  * @see Real
@@ -47,25 +59,33 @@ package ffx.numerics.fft;
 public class Real3D {
 
   private final int nextX, nextY, nextZ;
-  private final int nX, nY, nZ;
-  private final int nX1, nZ2;
+  private final int nY, nZ;
+  /**
+   * The number of complex values stored along the X-dimension (nX / 2 + 1).
+   */
+  private final int nX1;
+  /**
+   * The length of the work array for transforms along Z (2 * nZ).
+   */
+  private final int nZ2;
   private final double[] work;
   private final double[] recip;
   private final Real fftX;
   private final Complex fftY, fftZ;
 
   /**
-   * Initialize the 3D FFT for complex 3D matrix.
+   * Initialize the 3D FFT for a real 3D matrix.
    *
-   * @param nX X-dimension.
-   * @param nY Y-dimension.
-   * @param nZ Z-dimension.
+   * @param nX X-dimension (even and at least 4).
+   * @param nY Y-dimension (at least 2).
+   * @param nZ Z-dimension (at least 2).
+   * @throws IllegalArgumentException if a dimension is not supported.
    */
   public Real3D(int nX, int nY, int nZ) {
-    this.nX = nX / 2;
+    checkDimensions(nX, nY, nZ);
     this.nY = nY;
     this.nZ = nZ;
-    nX1 = this.nX + 1;
+    nX1 = nX / 2 + 1;
     nZ2 = 2 * nZ;
     nextX = 2;
     nextY = nX + 2;
@@ -75,6 +95,22 @@ public class Real3D {
     fftX = new Real(nX);
     fftY = new Complex(nY);
     fftZ = new Complex(nZ);
+  }
+
+  /**
+   * Check that the dimensions are supported by the real 3D FFT.
+   *
+   * @param nX X-dimension.
+   * @param nY Y-dimension.
+   * @param nZ Z-dimension.
+   * @throws IllegalArgumentException if a dimension is not supported.
+   */
+  static void checkDimensions(int nX, int nY, int nZ) {
+    if (nX < 4 || nX % 2 != 0 || nY < 2 || nZ < 2) {
+      throw new IllegalArgumentException(
+          " A real 3D FFT requires an even nX of at least 4, and nY and nZ of at least 2: "
+              + nX + " x " + nY + " x " + nZ);
+    }
   }
 
   /**
@@ -94,9 +130,11 @@ public class Real3D {
   }
 
   /**
-   * convolution
+   * Compute the 3D FFT, multiply by the reciprocal space data, and compute the inverse 3D FFT. The
+   * result is not normalized (it is nX * nY * nZ times the normalized convolution), and the padding
+   * values are not meaningful upon return.
    *
-   * @param input an array of double.
+   * @param input The input array must be of size (nX + 2) * nY * nZ.
    */
   public void convolution(final double[] input) {
     for (int z = 0; z < nZ; z++) {
@@ -137,7 +175,7 @@ public class Real3D {
   }
 
   /**
-   * Compute the 3D FFT.
+   * Compute the 3D FFT, leaving the unique half of the frequency space values in the input array.
    *
    * @param input The input array must be of size (nX + 2) * nY * nZ.
    */
@@ -166,7 +204,8 @@ public class Real3D {
   }
 
   /**
-   * Compute the inverse 3D FFT.
+   * Compute the (un-normalized) inverse 3D FFT. The result is nX * nY * nZ times the normalized
+   * inverse, and the padding values are not meaningful upon return.
    *
    * @param input The input array must be of size (nX + 2) * nY * nZ.
    */
@@ -195,9 +234,13 @@ public class Real3D {
   }
 
   /**
-   * Setter for the field <code>recip</code>.
+   * Set the reciprocal space data used by the convolution method.
+   * <p>
+   * The value for [kx, ky, kz] is recip[kx + (nX/2 + 1)*(ky + nY*kz)] for kx = 0 .. nX/2. The values
+   * should have the symmetry of a real convolution: r[-k] = r[k], where each index is periodic. This
+   * relates pairs of stored values for kx = 0 and kx = nX/2.
    *
-   * @param recip an array of double.
+   * @param recip The reciprocal space data of size (nX/2 + 1) * nY * nZ.
    */
   public void setRecip(double[] recip) {
     // Reorder the reciprocal space data into the order it is needed by the convolution routine.
