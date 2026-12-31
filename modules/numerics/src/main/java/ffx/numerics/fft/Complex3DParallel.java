@@ -67,6 +67,8 @@ import static java.util.Objects.requireNonNullElseGet;
  * int nextX = 2 <br>
  * int nextY = 2*nX <br>
  * int nextZ = 2*nX*nY <br>
+ * <p>
+ * This describes the default interleaved layout. See {@link DataLayout3D} for the blocked layouts.
  *
  * @author Michal J. Schnieders
  * @see Complex
@@ -888,7 +890,7 @@ public class Complex3DParallel {
         }
       } else {
         for (int x = lb; x <= ub; x++) {
-          int offset = x * nY * nZ * ii;
+          int offset = x * trNextX;
           localFFTZ.fft(work3D, offset, ii);
         }
       }
@@ -941,7 +943,7 @@ public class Complex3DParallel {
         }
       } else {
         for (int x = lb; x <= ub; x++) {
-          int offset = x * nY * nZ * ii;
+          int offset = x * trNextX;
           localFFTZ.ifft(work3D, offset, ii);
         }
       }
@@ -998,7 +1000,7 @@ public class Complex3DParallel {
       } else {
         for (int x = lb; x <= ub; x++) {
           // Offset into the work3D array.
-          int offset = x * nY * nZ * ii;
+          int offset = x * trNextX;
           localFFTZ.fft(work3D, offset, ii);
           int recipOffset = x * nY * nZ;
           recipConv(recipOffset, work3D, offset);
@@ -1034,7 +1036,7 @@ public class Complex3DParallel {
    * imag[x, y, z] = input[x*nextX + y*nextY + z*nextZ + im]
    * The output data order is Y,Z,X (Y varies most quickly)
    * real[x, y, z] = work3D[y*trNextY + z*trNextZ + x*trNextX]
-   * imag[x, y, z] = work3D[y*trNextY + z*trNextZ + x*trNextX + im]
+   * imag[x, y, z] = work3D[y*trNextY + z*trNextZ + x*trNextX + internalImZ]
    */
   private class TransposeLoop extends IntegerForLoop {
 
@@ -1135,7 +1137,7 @@ public class Complex3DParallel {
   /**
    * The transposed input data order is Y,Z,X (Y varies most quickly)
    * real[x, y, z] = work3D[y*trNextY + z*trNextZ + x*trNextX]
-   * imag[x, y, z] = work3D[y*trNextY + z*trNextZ + x*trNextX + im]
+   * imag[x, y, z] = work3D[y*trNextY + z*trNextZ + x*trNextX + internalImZ]
    * <p>
    * The output data order is X,Y,Z (X varies most quickly)
    * real[x, y, z] = input[x*nextX + y*nextY + z*nextZ]
@@ -1213,7 +1215,7 @@ public class Complex3DParallel {
    *
    * @param recipOffset The offset into the reciprocal space data (x * nY * nZ).
    * @param work        The input array.
-   * @param workOffset  The offset into the data array (x * nY * nZ * ii).
+   * @param workOffset  The offset into the work array (x * trNextX, or 0 for a single YZ-plane).
    */
   private void recipConv(int recipOffset, double[] work, int workOffset) {
     if (useSIMD && internalImZ == 1) {
@@ -1230,7 +1232,7 @@ public class Complex3DParallel {
    *
    * @param recipOffset The offset into the reciprocal space data (x * nY * nZ).
    * @param work        The input array.
-   * @param workOffset  The offset into the data array (x * nY * nZ * ii).
+   * @param workOffset  The offset into the work array (x * trNextX, or 0 for a single YZ-plane).
    */
   private void recipConvScalar(int recipOffset, double[] work, int workOffset) {
     int index = workOffset;
@@ -1248,7 +1250,7 @@ public class Complex3DParallel {
    *
    * @param recipOffset The offset into the reciprocal space data (x * nY * nZ).
    * @param work        The input array.
-   * @param workOffset  The offset into the data array (x * nY * nZ * ii).
+   * @param workOffset  The offset into the work array (x * trNextX, or 0 for a single YZ-plane).
    */
   private void recipConvSIMD(int recipOffset, double[] work, int workOffset) {
 

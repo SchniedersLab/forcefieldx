@@ -37,6 +37,7 @@
 // ******************************************************************************
 package ffx.numerics.fft;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 
 import edu.rit.pj.ParallelTeam;
@@ -86,13 +87,14 @@ public class Complex3DParallelTest extends FFXTest {
           {"Test nx=32, ny=32, nz=32, nCPUs=1}", 32, 32, 32, 1},
           {"Test nx=32, ny=32, nz=32, nCPUs=2}", 32, 32, 32, 2},
           {"Test nx=32, ny=45, nz=21, nCPUs=1}", 32, 45, 21, 1},
-          {"Test nx=32, ny=45, nz=21, nCPUs=2}", 32, 45, 21, 2}
+          {"Test nx=32, ny=45, nz=21, nCPUs=2}", 32, 45, 21, 2},
+          {"Test nx=7, ny=10, nz=12, nCPUs=3}", 7, 10, 12, 3}
         });
   }
 
   @Before
   public void setUp() {
-    Random random = new Random();
+    Random random = new Random(1);
     for (int i = 0; i < tot; i++) {
       int index = i * 2;
       double r = random.nextDouble();
@@ -133,5 +135,84 @@ public class Complex3DParallelTest extends FFXTest {
       double orig = expected[i];
       assertEquals(info, orig, actual, tolerance);
     }
+  }
+
+  /** Compare the FFT, inverse FFT and convolution to a DFT for each data layout. */
+  @Test
+  public void testMatchesDFT() {
+    Random random = new Random(2);
+    double[] input = new double[2 * tot];
+    for (int i = 0; i < 2 * tot; i++) {
+      input[i] = random.nextDouble() - 0.5;
+    }
+    double[] dft = new double[2 * tot];
+    Complex3D.dft(input, dft, nx, ny, nz);
+
+    // Use a reciprocal space array that varies with position to check its ordering.
+    double[] multiplier = new double[tot];
+    double[] scaled = new double[2 * tot];
+    double[] product = new double[2 * tot];
+    for (int i = 0; i < tot; i++) {
+      multiplier[i] = random.nextDouble();
+      // The un-normalized inverse is nx * ny * nz times the input.
+      scaled[2 * i] = input[2 * i] * tot;
+      scaled[2 * i + 1] = input[2 * i + 1] * tot;
+      // Use the conjugate to compute the un-normalized inverse from a forward DFT.
+      product[2 * i] = dft[2 * i] * multiplier[i];
+      product[2 * i + 1] = -dft[2 * i + 1] * multiplier[i];
+    }
+    double[] convolution = new double[2 * tot];
+    Complex3D.dft(product, convolution, nx, ny, nz);
+    for (int i = 0; i < tot; i++) {
+      convolution[2 * i + 1] *= -1.0;
+    }
+
+    for (DataLayout3D layout : DataLayout3D.values()) {
+      for (boolean local : new boolean[] {false, true}) {
+        Complex3DParallel complex3D = create(layout, local);
+        complex3D.setRecip(multiplier);
+        for (boolean pack : new boolean[] {false, true}) {
+          complex3D.setPackFFTs(pack);
+          for (boolean useSIMD : new boolean[] {false, true}) {
+            complex3D.setUseSIMD(useSIMD);
+            String message = info + " " + layout + " localZTranspose=" + local
+                + " pack=" + pack + " SIMD=" + useSIMD;
+
+            double[] actual = toLayout(input, layout);
+            complex3D.fft(actual);
+            assertArrayEquals(message + " fft", toLayout(dft, layout), actual, 1.0e-10);
+
+            // The inverse begins from the DFT, so it does not depend on the forward FFT.
+            actual = toLayout(dft, layout);
+            complex3D.ifft(actual);
+            assertArrayEquals(message + " ifft", toLayout(scaled, layout), actual, 1.0e-8);
+
+            actual = toLayout(input, layout);
+            complex3D.convolution(actual);
+            assertArrayEquals(message + " convolution", toLayout(convolution, layout), actual, 1.0e-8);
+          }
+        }
+      }
+    }
+  }
+
+  /** Create a transform with the requested Z-transpose method. The original property is restored. */
+  private Complex3DParallel create(DataLayout3D layout, boolean localZTranspose) {
+    String key = "fft.localZTranspose";
+    String original = System.getProperty(key);
+    try {
+      System.setProperty(key, Boolean.toString(localZTranspose));
+      return new Complex3DParallel(nx, ny, nz, parallelTeam, layout);
+    } finally {
+      if (original == null) {
+        System.clearProperty(key);
+      } else {
+        System.setProperty(key, original);
+      }
+    }
+  }
+
+  private double[] toLayout(double[] values, DataLayout3D layout) {
+    return Complex3DTest.toLayout(values, nx, ny, nz, layout);
   }
 }
