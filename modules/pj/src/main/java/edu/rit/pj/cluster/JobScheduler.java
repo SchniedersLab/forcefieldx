@@ -41,9 +41,11 @@ package edu.rit.pj.cluster;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.net.InetSocketAddress;
+import java.nio.file.Path;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -159,15 +161,39 @@ public class JobScheduler
      */
     private JobScheduler(String configfile)
             throws IOException {
+        this(new Configuration(configfile));
+
+        // Set up shutdown hook.
+        Runtime.getRuntime().addShutdownHook(new Thread() {
+            public void run() {
+                shutdown();
+            }
+        });
+    }
+
+    /**
+     * Construct a new Job Scheduler.
+     *
+     * @param config Configuration. Without a log file, messages are discarded (or printed if "pj.verbose" is
+     * true). Without a web host, there is no web interface.
+     *
+     * @exception IOException Thrown if an I/O error occurred.
+     */
+    private JobScheduler(Configuration config)
+            throws IOException {
         long now = System.currentTimeMillis();
         myStartDateTime = now;
 
-        // Parse configuration file.
-        Configuration config = new Configuration(configfile);
         myClusterName = config.getClusterName();
-        myLog
-                = new PrintStreamLogger(new PrintStream(new FileOutputStream(config.getLogFile(), true),
-                                true));
+        PrintStream log;
+        if (config.getLogFile() != null) {
+            log = new PrintStream(new FileOutputStream(config.getLogFile(), true), true);
+        } else if (Boolean.getBoolean("pj.verbose")) {
+            log = System.err;
+        } else {
+            log = new PrintStream(OutputStream.nullOutputStream());
+        }
+        myLog = new PrintStreamLogger(log);
         myWebHost = config.getWebHost();
         myWebPort = config.getWebPort();
         mySchedulerHost = config.getSchedulerHost();
@@ -184,13 +210,6 @@ public class JobScheduler
 
         // Log startup.
         myLog.log(now, "Started " + Version.PJ_VERSION);
-
-        // Set up shutdown hook.
-        Runtime.getRuntime().addShutdownHook(new Thread() {
-            public void run() {
-                shutdown();
-            }
-        });
 
         // Set up lease timer thread.
         myLeaseTimerThread = new TimerThread();
@@ -214,15 +233,17 @@ public class JobScheduler
         });
 
         // Set up server for web interface.
-        myHttpServer
-                = new HttpServer(new InetSocketAddress(myWebHost, myWebPort), myLog) {
-                    protected void process(HttpRequest request,
-                            HttpResponse response)
-                    throws IOException {
-                        processHttpRequest(request, response);
-                    }
-                };
-        myLog.log(now, "Web interface at " + myHttpServer.getAddress());
+        if (myWebHost != null) {
+            myHttpServer
+                    = new HttpServer(new InetSocketAddress(myWebHost, myWebPort), myLog) {
+                        protected void process(HttpRequest request,
+                                HttpResponse response)
+                        throws IOException {
+                            processHttpRequest(request, response);
+                        }
+                    };
+            myLog.log(now, "Web interface at " + myHttpServer.getAddress());
+        }
 
         // Log backend nodes.
         for (BackendInfo backend : myBackendInfo) {
@@ -234,6 +255,28 @@ public class JobScheduler
 
         // Start accepting jobs.
         myChannelGroup.startListening();
+    }
+
+// Exported operations.
+    /**
+     * Start a Job Scheduler within this process for a job on this computer. It listens to a free port, writes no
+     * files and ends with this process.
+     *
+     * @param nodes Number of backend nodes to offer, which are all on this computer.
+     * @param cpus Number of CPUs of each backend node.
+     * @param jvmflags Flags passed to the JVM of each backend process.
+     * @return The port of the Job Scheduler.
+     * @throws java.io.IOException Thrown if an I/O error occurred.
+     */
+    public static int startLocal(int nodes, int cpus, String... jvmflags)
+            throws IOException {
+        String jvm = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        JobScheduler scheduler = new JobScheduler(
+                new Configuration(nodes, cpus, jvm, System.getProperty("java.class.path"), jvmflags));
+        Thread thread = new Thread(scheduler::run, "Job Scheduler");
+        thread.setDaemon(true);
+        thread.start();
+        return scheduler.myChannelGroup.listenAddress().getPort();
     }
 
 // Hidden operations.

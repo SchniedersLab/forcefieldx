@@ -480,8 +480,10 @@ public class JobFrontend
                     command.addAll(Arrays.asList(jvmflags));
                 }
                 if (userJvmFlags != null && !userJvmFlags.trim().equalsIgnoreCase("")) {
-                    command.add(userJvmFlags.trim());
+                    command.addAll(Arrays.asList(userJvmFlags.trim().split("\\s+")));
                 }
+                // The backend process stops if this process is killed.
+                command.add("-Dpj.frontendpid=" + ProcessHandle.current().pid());
                 command.add("edu.rit.pj.cluster.JobBackend");
                 command.add(username);
                 command.add(Integer.toString(jobnum));

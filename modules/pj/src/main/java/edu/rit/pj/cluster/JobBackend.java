@@ -264,6 +264,13 @@ public class JobBackend
         // Set up shutdown hook.
         Runtime.getRuntime().addShutdownHook(new Thread(() -> shutdown()));
 
+        // If the job frontend is on this computer, stop when its process is gone.
+        Long frontendPid = Long.getLong("pj.frontendpid");
+        if (frontendPid != null) {
+            ProcessHandle.of(frontendPid).ifPresentOrElse(
+                    frontend -> frontend.onExit().thenRun(JobBackend::haltLater), JobBackend::haltLater);
+        }
+
         // Set up lease timer thread.
         logger.log(Level.INFO, " Set up lease timer thread.");
         myLeaseTimerThread = new TimerThread();
@@ -879,8 +886,25 @@ public class JobBackend
         // and the shutdown hook thread.
         myJobLauncherLog.println("Job frontend lease expired");
         if (doExit) {
+            haltLater();
             System.exit(1);
         }
+    }
+
+    /**
+     * Stop this process after 10 seconds, unless it has finished normally before. This is used if the job frontend
+     * is gone: then System.exit() does not return, because writing to the standard output waits for the frontend.
+     */
+    private static void haltLater() {
+        Thread thread = new Thread(() -> {
+            try {
+                Thread.sleep(10000);
+            } catch (InterruptedException ignored) {
+            }
+            Runtime.getRuntime().halt(1);
+        }, "Job Backend Halt");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     /**

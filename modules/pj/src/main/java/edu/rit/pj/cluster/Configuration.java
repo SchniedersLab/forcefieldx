@@ -206,6 +206,28 @@ public class Configuration {
         parseConfigFile(configfile);
     }
 
+    /**
+     * Construct a new configuration for processes on this computer. The Job Scheduler listens to a free port, and
+     * has neither a log file nor a web interface.
+     *
+     * @param nodes Number of backend nodes, which are all on this computer.
+     * @param cpus Number of CPUs of each backend node.
+     * @param jvm Full pathname of the Java Virtual Machine.
+     * @param classpath Java class path.
+     * @param jvmflags Flags passed to the JVM.
+     */
+    Configuration(int nodes, int cpus, String jvm, String classpath, String[] jvmflags) {
+        myClusterName = "Local";
+        myWebHost = null;
+        mySchedulerPort = 0;
+        myFrontendHost = "localhost";
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < nodes; i++) {
+            myBackendInfo.add(new BackendInfo("node" + i, cpus, BackendInfo.State.IDLE, now, "localhost",
+                    jvm, classpath, jvmflags, DEFAULT_SHELL_COMMAND));
+        }
+    }
+
 // Exported operations.
     /**
      * Returns the cluster name.

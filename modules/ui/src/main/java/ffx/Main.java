@@ -582,8 +582,11 @@ public final class Main extends JFrame {
       // No cluster configuration file was found.
     }
 
-    // Attempt to read the "pj.nn" System property.
-    String numNodes = System.getProperty("pj.nn");
+    // Without a port or host, a scheduler can be started within this process.
+    boolean schedulerRequested = System.getProperty("pj.port") != null || System.getProperty("pj.host") != null;
+
+    // Attempt to read the "pj.nn" System property, or "pj.np" if only the number of processes is given.
+    String numNodes = System.getProperty("pj.nn", System.getProperty("pj.np"));
     int requestedNodes = -1;
     if (numNodes != null) {
       try {
@@ -620,15 +623,26 @@ public final class Main extends JFrame {
     }
 
     try {
-      Comm.init(args);
+      try {
+        Comm.init(args);
+      } catch (JobSchedulerException e) {
+        // More than one process was requested. Running only one would silently change the simulation.
+        try {
+          if (schedulerRequested) {
+            throw new IllegalArgumentException(format("there is no scheduler at %s:%s. Without -Dpj.port and"
+                + " -Dpj.host, FFX starts one for processes on this computer.", PJProperties.getPjHost(),
+                PJProperties.getPjPort()));
+          }
+          schedulerPort = LocalScheduler.start();
+          // This process waits for the others, and then exits.
+          Comm.init(args);
+        } catch (Exception exception) {
+          System.err.println(format(" The %d processes requested with -Dpj.nn (or -Dpj.np) cannot be started: %s",
+              PJProperties.getPjNp(), exception.getMessage()));
+          System.exit(1);
+        }
+      }
       world = Comm.world();
-    } catch (JobSchedulerException e) {
-      // More than one process was requested. Running only one would silently change the simulation.
-      System.err.println(format(" The %s processes requested with -Dpj.nn (or -Dpj.np) cannot be started, because"
-              + " there is no scheduler at %s:%s.", PJProperties.getPjNp(), PJProperties.getPjHost(),
-          PJProperties.getPjPort()));
-      System.err.println(" Start one with \"ffxc Scheduler\", and use the port it reports with -Dpj.port.");
-      System.exit(1);
     } catch (Exception e) {
       // Log the exception to System.err because the logging subsystem has not be initialized yet.
       String message = " Exception starting up the Parallel Java communication layer.";

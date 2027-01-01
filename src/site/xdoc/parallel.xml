@@ -32,19 +32,28 @@
       </subsection>
       <subsection name="MPI Message Passing Parallelization">
         <p>By default, FFX executes only a single process. However, for algorithms such as Many-Body rotamer
-          optimization and Thermodynamics, multiple processes can cooperate. To enable this, a "Scheduler"
-          is needed to launch the processes and organize communication between processes. The command
-          to start the Scheduler is:
+          optimization and Thermodynamics, multiple processes can cooperate. To use several processes on one
+          computer, the command is:
+        </p>
+        <source>ffxc -Dpj.nn=Y -Dpj.nt=X [-D&lt;property=value&gt;] &lt;command&gt; [-options] &lt;PDB|XYZ&gt;</source>
+        <p>where Y is the number of processes (pj.nn stands for Parallel Java Number of Nodes) and X is the number
+          of threads per process. If pj.nt is not given, the cores are divided equally. FFX stops if the computer
+          has fewer than X times Y cores. Each process can use 2 GB of memory, which can be changed with a flag
+          such as -Dpj.jvmflags=-Xmx4G.
+        </p>
+        <p>To use several computers, a "Scheduler" is needed to launch the processes and organize communication
+          between them. The command to start the Scheduler is:
         </p>
         <source>ffxc Scheduler -p X > scheduler.log &amp; sleep 30s</source>
         <p>where X is the number of threads per process (e.g. 1, 2, etc). The number of cores on each node
           must be divisible by X (e.g. if there are 40 cores, X can be 1, 2, 4, 5, 8, 10 or 20). The "sleep"
-          command allows the Scheduler time to start up before the true FFX command is executed:
+          command allows the Scheduler time to start up before the true FFX command is executed, which is the same
+          as above. The value of X must be equivalent between the Scheduler and the FFX command. The number of
+          requested processes Y must be equal to or less than the number of nodes controlled by the Scheduler.
         </p>
-        <source>ffxc -Dpj.nt=X -Dpj.nn=Y [-D&lt;property=value&gt;] &lt;command&gt; [-options] &lt;PDB|XYZ&gt;</source>
-        <p>where X must be equivalent between the Scheduler and subsequent FFX command. The flag pj.nn
-          stands for Parallel Java Number of Nodes. The number of requested nodes Y must be equal to or
-          less than the of nodes controlled by the scheduler.
+        <p>FFX uses a Scheduler that listens to the default port 20617, or to the port given by the flag -Dpj.port.
+          If the default port is not available, the Scheduler uses the next one, which is written to scheduler.log.
+          If -Dpj.port is not given and no Scheduler is found, FFX starts all processes on its own computer.
         </p>
         <p>For jobs launched by Sun Grid Engine (SGE), the Scheduler will read in the file pointed to by
           the environment variable <b>PE_HOSTFILE</b> to determine the IP addresses of nodes where jobs
