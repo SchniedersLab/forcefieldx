@@ -220,17 +220,23 @@ public class MDMove implements MCMove {
   }
 
   /**
-   * Performs an MDMove.
+   * Performs an MDMove. If the MD is unstable, the exception is thrown to the caller, which should
+   * revert the move to continue.
    *
    * @param verbosityLevel How verbose to be.
    */
   public void move(MDVerbosity verbosityLevel) {
     MDVerbosity origLevel = molecularDynamics.getVerbosityLevel();
     molecularDynamics.setVerbosityLevel(verbosityLevel);
-    if (mdMoveCounter == 0 && dynRestartFile != null && dynRestartFile.exists()) {
-      molecularDynamics.dynamic(mdSteps, timeStep, printInterval, saveInterval, temperature, false, dynRestartFile);
-    } else {
-      molecularDynamics.dynamic(mdSteps, timeStep, printInterval, saveInterval, temperature, true, null);
+    try {
+      if (mdMoveCounter == 0 && dynRestartFile != null && dynRestartFile.exists()) {
+        molecularDynamics.dynamic(mdSteps, timeStep, printInterval, saveInterval, temperature, false, dynRestartFile);
+      } else {
+        molecularDynamics.dynamic(mdSteps, timeStep, printInterval, saveInterval, temperature, true, null);
+      }
+    } catch (RuntimeException e) {
+      molecularDynamics.setVerbosityLevel(origLevel);
+      throw e;
     }
     mdMoveCounter++;
     collectEnergies();

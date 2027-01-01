@@ -38,6 +38,7 @@
 package ffx.algorithms.commands;
 
 import edu.rit.pj.Comm;
+import edu.rit.pj.cluster.JobBackend;
 import ffx.algorithms.cli.AlgorithmsCommand;
 import ffx.algorithms.cli.BarostatOptions;
 import ffx.algorithms.cli.DynamicsOptions;
@@ -297,6 +298,8 @@ public class Thermodynamics extends AlgorithmsCommand {
     } else if (algorithm == ThermodynamicsAlgorithm.FIXED) {
       orthogonalSpaceTempering = null;
       potential = barostatOptions.checkNPT(topologies[0], potential);
+      // If one window fails, the others can finish.
+      JobBackend.setIndependent(true);
       thermodynamicsOptions.runFixedAlchemy(topologies, potential, dynamicsOptions, writeoutOptions, dyn, algorithmListener);
       logger.info(" Done running fixed lambda sampling.");
     } else if (algorithm == ThermodynamicsAlgorithm.NEQ) {

@@ -287,6 +287,8 @@ public class Scheduler extends AlgorithmsCommand {
       // Inherit parent's output
       // pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
       Process process = pb.start();
+      // Stop the scheduler if this process is stopped.
+      Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
       process.waitFor();
     } catch (IOException | InterruptedException e) {
       logger.severe(" Error executing scheduler: " + e.getMessage());

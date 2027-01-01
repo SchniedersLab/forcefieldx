@@ -47,6 +47,7 @@ import ffx.numerics.Potential;
 import ffx.numerics.switching.UnivariateSwitchingFunction;
 import ffx.potential.bonded.Atom;
 import ffx.potential.bonded.LambdaInterface;
+import ffx.potential.nonbonded.RestrainCenterOfMass;
 import ffx.potential.openmm.OpenMMDualTopologyEnergy;
 import ffx.potential.openmm.OpenMMEnergy;
 import ffx.potential.parameters.ForceField;
@@ -724,6 +725,8 @@ public class DualTopologyEnergy implements CrystalPotential, LambdaInterface {
           format(" String %s did not match a known energy implementation", platformString));
       platform = Platform.FFX;
     }
+    RestrainCenterOfMass.checkPlatform(molecularAssembly1, platform);
+    RestrainCenterOfMass.checkPlatform(molecularAssembly2, platform);
 
     switch (platform) {
       case OMM, OMM_REF, OMM_CUDA, OMM_OPENCL:

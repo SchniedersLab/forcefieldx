@@ -390,7 +390,7 @@ public class NonPjJobFrontend
      * Report that a backend process has finished executing the job.
      * @exception IOException Thrown if an I/O error occurred.
      */
-    public synchronized void backendFinished(JobBackendRef theJobBackend)
+    public synchronized void backendFinished(JobBackendRef theJobBackend, int exitStatus)
             throws IOException {
     }
 

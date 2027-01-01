@@ -43,6 +43,7 @@ import edu.rit.pj.IntegerSchedule;
 import edu.rit.pj.WorkerIntegerForLoop;
 import edu.rit.pj.WorkerRegion;
 import edu.rit.pj.WorkerTeam;
+import edu.rit.pj.cluster.JobBackend;
 import ffx.algorithms.cli.AlgorithmsCommand;
 import ffx.numerics.Potential;
 import ffx.potential.Utilities;
@@ -258,7 +259,7 @@ public class ForEachFile extends AlgorithmsCommand {
     if (script != null) {
       logger.info(format(" The %s will be run on each file.", script));
     } else {
-      logger.info(format(" %s was not recognized.", unmatched.get(0)));
+      logger.severe(format(" %s was not recognized.", unmatched.get(0)));
       return this;
     }
 
@@ -354,6 +355,14 @@ public class ForEachFile extends AlgorithmsCommand {
     }
     if (partialCsv != null) {
       collectResults(world);
+    }
+
+    // This is done last, because it ends the process with an exit status that indicates failure.
+    if (!failed.isEmpty()) {
+      // The other processes may still be working on their files.
+      JobBackend.setIndependent(true);
+      logger.severe(format(" ForEachFile: %s failed for %d of %d file(s).", script.getSimpleName(),
+          failed.size(), succeeded.size() + failed.size()));
     }
 
     return this;

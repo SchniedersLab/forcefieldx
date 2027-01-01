@@ -38,7 +38,10 @@
 package ffx;
 
 import edu.rit.pj.Comm;
+import edu.rit.pj.PJProperties;
 import edu.rit.pj.cluster.Configuration;
+import edu.rit.pj.cluster.JobBackend;
+import edu.rit.pj.cluster.JobSchedulerException;
 import ffx.potential.Utilities;
 import ffx.ui.LogHandler;
 import ffx.ui.MainPanel;
@@ -238,6 +241,7 @@ public final class Main extends JFrame {
       int statusCode = 1;
       logger.info(" Uncaught exception: exiting with status code " + statusCode);
       logger.info(Utilities.stackTraceToString(t));
+      JobBackend.setExitStatus(statusCode);
       System.exit(statusCode);
     }
   }
@@ -312,6 +316,7 @@ public final class Main extends JFrame {
       int statusCode = 1;
       logger.info(" Uncaught exception: exiting with status code " + statusCode);
       logger.info(Utilities.stackTraceToString(t));
+      JobBackend.setExitStatus(statusCode);
       System.exit(statusCode);
     }
     return null;
@@ -454,6 +459,11 @@ public final class Main extends JFrame {
     }
     HeadlessMain m = new HeadlessMain(logHandler);
     mainPanel = m.mainPanel;
+    if (!commandLineFile.exists() && FFXCommand.getCommand(commandLineFile.getName()) == null) {
+      logger.severe(format(" %s is not a Force Field X command or script. To list the commands, use: ffxc",
+          commandLineFile.getName()));
+      return null;
+    }
     return runScript(mainPanel.getModelingShell(), commandLineFile, argList);
   }
 
@@ -612,6 +622,13 @@ public final class Main extends JFrame {
     try {
       Comm.init(args);
       world = Comm.world();
+    } catch (JobSchedulerException e) {
+      // More than one process was requested. Running only one would silently change the simulation.
+      System.err.println(format(" The %s processes requested with -Dpj.nn (or -Dpj.np) cannot be started, because"
+              + " there is no scheduler at %s:%s.", PJProperties.getPjNp(), PJProperties.getPjHost(),
+          PJProperties.getPjPort()));
+      System.err.println(" Start one with \"ffxc Scheduler\", and use the port it reports with -Dpj.port.");
+      System.exit(1);
     } catch (Exception e) {
       // Log the exception to System.err because the logging subsystem has not be initialized yet.
       String message = " Exception starting up the Parallel Java communication layer.";

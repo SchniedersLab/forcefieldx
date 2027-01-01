@@ -142,10 +142,11 @@ public abstract class JobFrontendMessage
      * Construct a new "backend finished" message.
      *
      * @param theJobBackend Job Backend that is calling this method.
+     * @param exitStatus Exit status of the backend process (0 for success).
      * @return a {@link edu.rit.pj.cluster.JobFrontendMessage} object.
      */
-    public static JobFrontendMessage backendFinished(JobBackendRef theJobBackend) {
-        return new BackendFinishedMessage(theJobBackend);
+    public static JobFrontendMessage backendFinished(JobBackendRef theJobBackend, int exitStatus) {
+        return new BackendFinishedMessage(theJobBackend, exitStatus);
     }
 
     /**
@@ -516,19 +517,32 @@ public abstract class JobFrontendMessage
     private static class BackendFinishedMessage
             extends JobFrontendMessage {
 
-        private static final long serialVersionUID = 759872032212034107L;
+        private static final long serialVersionUID = 759872032212034108L;
+
+        private int exitStatus;
 
         public BackendFinishedMessage() {
         }
 
-        public BackendFinishedMessage(JobBackendRef theJobBackend) {
+        public BackendFinishedMessage(JobBackendRef theJobBackend, int exitStatus) {
             super(Message.FROM_JOB_BACKEND);
+            this.exitStatus = exitStatus;
         }
 
         public void invoke(JobFrontendRef theJobFrontend,
                 JobBackendRef theJobBackend)
                 throws IOException {
-            theJobFrontend.backendFinished(theJobBackend);
+            theJobFrontend.backendFinished(theJobBackend, exitStatus);
+        }
+
+        public void writeExternal(ObjectOutput out)
+                throws IOException {
+            out.writeInt(exitStatus);
+        }
+
+        public void readExternal(ObjectInput in)
+                throws IOException, ClassNotFoundException {
+            exitStatus = in.readInt();
         }
     }
 

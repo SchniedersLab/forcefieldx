@@ -118,10 +118,11 @@ public interface JobFrontendRef {
      * Report that a backend process has finished executing the job.
      *
      * @param theJobBackend Job Backend that is calling this method.
+     * @param exitStatus Exit status of the backend process (0 for success).
      * @exception IOException Thrown if an I/O error occurred.
      * @throws java.io.IOException if any.
      */
-    public void backendFinished(JobBackendRef theJobBackend)
+    public void backendFinished(JobBackendRef theJobBackend, int exitStatus)
             throws IOException;
 
     /**

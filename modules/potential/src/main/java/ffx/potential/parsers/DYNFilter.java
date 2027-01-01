@@ -80,7 +80,7 @@ public class DYNFilter {
    * @param v an array of double.
    * @param a an array of double.
    * @param ap an array of double.
-   * @return a boolean.
+   * @return true if the complete file was read. Otherwise, the arrays may be partly filled.
    */
   public boolean readDYN(File dynFile, Crystal crystal, double[] x, double[] v, double[] a,
       double[] ap) {
@@ -177,6 +177,8 @@ public class DYNFilter {
     } catch (Exception e) {
       String message = "Exception reading dynamic restart file: " + dynFile;
       logger.log(Level.WARNING, message, e);
+      // The file is incomplete (e.g., the job that wrote it was killed).
+      return false;
     }
     return true;
   }

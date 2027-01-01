@@ -300,20 +300,30 @@ public class MonteCarloOST extends BoltzmannMC {
       // Set the current and proposed lambda.
       double currentLambda = orthogonalSpaceTempering.getLambda();
       double proposedLambda;
+      boolean stable;
       if (equilibration) {
         // The proposed lambda equals the current lambda because its frozen for equilibration.
         proposedLambda = currentLambda;
-        singleStepMD();
+        stable = singleStepMD();
       } else {
         if (lambdaBeforeMD) {
           // Change lambda before MD.
           proposedLambda = singleStepLambda();
-          singleStepMD();
+          stable = singleStepMD();
         } else {
           // Change lambda after MD.
-          singleStepMD();
+          stable = singleStepMD();
           proposedLambda = singleStepLambda();
         }
+      }
+      if (!stable) {
+        mdMove.revertMove();
+        if (!equilibration) {
+          lambdaMove.revertMove();
+          lambda = currentLambda;
+        }
+        logger.log(Level.INFO, " Unstable MD Move skipped.");
+        continue;
       }
 
       // Get the starting and final kinetic energy for the MD move.
@@ -500,7 +510,13 @@ public class MonteCarloOST extends BoltzmannMC {
 
       // Run MD in an approximate potential U* (U star) that does not include the OST bias.
       long mdMoveTime = -nanoTime();
-      mdMove.move(mdVerbosity);
+      try {
+        mdMove.move(mdVerbosity);
+      } catch (EnergyException e) {
+        mdMove.revertMove();
+        logger.log(Level.INFO, " Unstable MD Move skipped.");
+        continue;
+      }
       mdMoveTime += nanoTime();
       logger.log(mcLogLevel, format("  Total time for MD move: %6.3f", mdMoveTime * NS2SEC));
 
@@ -705,12 +721,19 @@ public class MonteCarloOST extends BoltzmannMC {
 
   /**
    * Run MD in an approximate potential U* (U star) that does not include the OST bias.
+   *
+   * @return False if the MD was unstable, so that the move must be reverted.
    */
-  private void singleStepMD() {
+  private boolean singleStepMD() {
     long mdMoveTime = -nanoTime();
-    mdMove.move(mdVerbosity);
+    try {
+      mdMove.move(mdVerbosity);
+    } catch (EnergyException e) {
+      return false;
+    }
     mdMoveTime += nanoTime();
     logger.log(mcLogLevel, format(" Total time for MD move: %6.3f", mdMoveTime * NS2SEC));
+    return true;
   }
 
   /**

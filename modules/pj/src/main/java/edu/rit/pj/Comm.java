@@ -1147,7 +1147,9 @@ public class Comm {
      *                                  <code>args</code> is null.
      * @throws java.lang.IllegalArgumentException (unchecked exception) Thrown if the
      *                                  value of one of the Java system properties is illegal.
-     * @throws java.io.IOException              Thrown if an I/O error occurred.
+     * @throws java.io.IOException              Thrown if an I/O error occurred. This includes a JobSchedulerException
+     *                                          if more than one process was requested, but the Job Scheduler cannot
+     *                                          be contacted.
      */
     public static void init(String[] args)
             throws IOException {
@@ -1199,8 +1201,12 @@ public class Comm {
                 // We were able to contact the Job Scheduler.
                 // Run the job frontend in this process, then exit.
                 frontend.run();
-                System.exit(0);
+                System.exit(frontend.getExitStatus());
             } catch (JobSchedulerException exc) {
+                // Do not run a job with one process if more were requested.
+                if (Np > 1) {
+                    throw exc;
+                }
                 // We were not able to contact the Job Scheduler.
                 // System.err.println(" No Job Scheduler at " + PJProperties.getPjHost() + ":" + PJProperties.getPjPort() + ", running in this (one) process");
 

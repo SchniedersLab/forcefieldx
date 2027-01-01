@@ -170,6 +170,12 @@ public class JobBackend
     // Error message if job canceled, or null if job finished normally.
     private String myCancelMessage;
 
+    // Exit status of this process that is reported to the job frontend when the process ends.
+    private static volatile int myExitStatus = 0;
+
+    // If true, the other processes of the job do not need this one.
+    private static volatile boolean independent = false;
+
     // Original standard error stream; goes to the Job Launcher's log file.
     private final PrintStream myJobLauncherLog;
 
@@ -814,6 +820,28 @@ public class JobBackend
         return theJobBackend;
     }
 
+    /**
+     * Set the exit status that this process will report to the job frontend when it ends. This should be called
+     * before System.exit, because a shutdown hook cannot get the exit status of its process. A failure cancels the
+     * job, because the other processes could otherwise wait forever for a message from this one, unless the processes
+     * are independent (see setIndependent). In both cases, the job frontend exits with a status that indicates
+     * failure. This has no effect if the process is not a job backend.
+     *
+     * @param exitStatus Exit status (0 for success).
+     */
+    public static void setExitStatus(int exitStatus) {
+        myExitStatus = exitStatus;
+    }
+
+    /**
+     * Declare whether the other processes of the job can finish their work if this one fails.
+     *
+     * @param independent True if the processes do not communicate from now on.
+     */
+    public static void setIndependent(boolean independent) {
+        JobBackend.independent = independent;
+    }
+
 // More hidden operations.
 
     /**
@@ -896,8 +924,14 @@ public class JobBackend
                 try {
                     switch (myState) {
                         case RUNNING:
-                            // Tell job frontend we finished normally.
-                            myJobFrontend.backendFinished(this);
+                            if (myExitStatus != 0 && !independent) {
+                                // Tell job frontend to cancel the other processes.
+                                myJobFrontend.cancelJob(this, "The process with rank " + rank
+                                        + " failed (exit status " + myExitStatus + ")");
+                            } else {
+                                // Tell job frontend we finished.
+                                myJobFrontend.backendFinished(this, myExitStatus);
+                            }
                             break;
                         case TERMINATE_CANCEL_JOB:
                             // Tell job frontend we're canceling.

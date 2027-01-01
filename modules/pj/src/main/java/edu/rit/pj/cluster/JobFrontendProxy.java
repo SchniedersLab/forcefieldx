@@ -136,9 +136,9 @@ public class JobFrontendProxy
      * Report that a backend process has finished executing the job.
      * @exception IOException Thrown if an I/O error occurred.
      */
-    public void backendFinished(JobBackendRef theJobBackend)
+    public void backendFinished(JobBackendRef theJobBackend, int exitStatus)
             throws IOException {
-        send(JobFrontendMessage.backendFinished(theJobBackend));
+        send(JobFrontendMessage.backendFinished(theJobBackend, exitStatus));
     }
 
     /**

@@ -42,6 +42,7 @@ import static ffx.utilities.StringUtils.pdbForID;
 import static java.lang.String.format;
 import static java.lang.System.arraycopy;
 
+import edu.rit.pj.cluster.JobBackend;
 import ffx.crystal.Crystal;
 import ffx.crystal.ReplicatesCrystal;
 import ffx.potential.MolecularAssembly;
@@ -1128,6 +1129,8 @@ public final class MainPanel extends JPanel implements ActionListener, ChangeLis
 
     Resources.logResources();
 
+    // If this process is part of a parallel job, the job must know that it failed.
+    JobBackend.setExitStatus(exitStatus.getExitCode());
     System.exit(exitStatus.getExitCode());
   }
 

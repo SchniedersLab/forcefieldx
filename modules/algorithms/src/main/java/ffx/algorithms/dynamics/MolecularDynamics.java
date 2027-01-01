@@ -77,6 +77,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -422,6 +423,11 @@ public class MolecularDynamics implements Runnable, Terminatable {
       if (removecom) {
         logger.info(" Removing center of mass motion from stochastic simulation.");
       }
+    } else if (assembly.getPotentialEnergy() != null
+        && assembly.getPotentialEnergy().getRestrainCenterOfMass() != null) {
+      // The position of a system with a restrained center of mass is sampled.
+      thermostat.setRemoveCenterOfMassMotion(false);
+      logger.info(" The center of mass is restrained, so its motion will not be removed.");
     }
 
     done = true;
@@ -610,7 +616,8 @@ public class MolecularDynamics implements Runnable, Terminatable {
   }
 
   /**
-   * Blocking molecular dynamics. When this method returns, the MD run is done.
+   * Blocking molecular dynamics. When this method returns, the MD run is done. An exception during the
+   * simulation (e.g., due to an undefined energy) is thrown to the caller.
    *
    * @param nSteps             Number of MD steps
    * @param timeStep           Time step (fsec)
@@ -634,7 +641,14 @@ public class MolecularDynamics implements Runnable, Terminatable {
     init(nSteps, timeStep, loggingInterval, trajectoryInterval, fileType, restartInterval,
         temperature, initVelocities, dyn);
 
-    Thread dynamicThread = new Thread(this);
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    Thread dynamicThread = new Thread(() -> {
+      try {
+        run();
+      } catch (Throwable t) {
+        failure.set(t);
+      }
+    });
     dynamicThread.start();
     synchronized (this) {
       try {
@@ -646,9 +660,33 @@ public class MolecularDynamics implements Runnable, Terminatable {
         logger.log(Level.WARNING, message, e);
       }
     }
+
+    // Without this check, a failed simulation would look like a completed one.
+    Throwable throwable = failure.get();
+    if (throwable != null) {
+      resetAfterFailure();
+      if (throwable instanceof Error error) {
+        throw error;
+      }
+      // The run method cannot throw a checked exception.
+      throw (RuntimeException) throwable;
+    }
+
     if (!verbosityLevel.isQuiet()) {
       logger.info(" Done with an MD round.");
     }
+  }
+
+  /**
+   * Clean up after an exception during a simulation, so that this instance can be used again (e.g., Monte
+   * Carlo orthogonal space tempering reverts an unstable MD move and continues).
+   */
+  void resetAfterFailure() {
+    if (integrator instanceof Respa) {
+      potential.setEnergyTermState(Potential.STATE.BOTH);
+    }
+    done = true;
+    terminate = false;
   }
 
   /**
@@ -945,11 +983,7 @@ public class MolecularDynamics implements Runnable, Terminatable {
    */
   @Override
   public void run() {
-    try {
-      preRunOps();
-    } catch (IllegalStateException ise) {
-      return;
-    }
+    preRunOps();
     initializeEnergies();
     postInitEnergies();
     mainLoop();

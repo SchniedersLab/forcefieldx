@@ -47,6 +47,7 @@ import ffx.potential.MolecularAssembly;
 
 import java.io.File;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -269,7 +270,14 @@ public class SimulatedAnnealing implements Runnable, Terminatable {
     logger.info(String.format(" MD steps/temperature:   %8d", mdSteps));
     logger.info(String.format(" MD time step:           %8.3f (fs)", timeStep));
 
-    Thread annealingThread = new Thread(this);
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    Thread annealingThread = new Thread(() -> {
+      try {
+        run();
+      } catch (Throwable t) {
+        failure.set(t);
+      }
+    });
     annealingThread.start();
     synchronized (this) {
       try {
@@ -280,6 +288,18 @@ public class SimulatedAnnealing implements Runnable, Terminatable {
         String message = "Simulated annealing interrupted.";
         logger.log(Level.WARNING, message, e);
       }
+    }
+
+    // Without this check, a failed simulation would look like a completed one.
+    Throwable throwable = failure.get();
+    if (throwable != null) {
+      done = true;
+      terminate = false;
+      if (throwable instanceof Error error) {
+        throw error;
+      }
+      // The run method cannot throw a checked exception.
+      throw (RuntimeException) throwable;
     }
   }
 

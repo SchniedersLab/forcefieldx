@@ -131,6 +131,9 @@ public class JobFrontend
     // Number of finished job backend processes.
     private int myFinishedCount;
 
+    // Exit status of the first job backend process that reported a failure.
+    private int myExitStatus = 0;
+
     // Middleware channel group and address array.
     private ChannelGroup myMiddlewareChannelGroup;
     private InetSocketAddress[] myMiddlewareAddress;
@@ -388,6 +391,15 @@ public class JobFrontend
     }
 
     /**
+     * Get the exit status of the job, after the run method has returned.
+     *
+     * @return 0 if all processes succeeded, or otherwise the exit status of the first one that failed.
+     */
+    public synchronized int getExitStatus() {
+        return myExitStatus;
+    }
+
+    /**
      * {@inheritDoc}
      * <p>
      * Assign a backend process to the job.
@@ -604,7 +616,7 @@ public class JobFrontend
      * <p>
      * Report that a backend process has finished executing the job.
      */
-    public synchronized void backendFinished(JobBackendRef theJobBackend)
+    public synchronized void backendFinished(JobBackendRef theJobBackend, int exitStatus)
             throws IOException {
         ProcessInfo processinfo = myProcessMap.get(theJobBackend);
         if (processinfo == null) {
@@ -619,6 +631,15 @@ public class JobFrontend
 
         // Update job backend process state.
         processinfo.state = ProcessInfo.State.FINISHED;
+
+        // The other processes may be independent of this one, so let them continue.
+        if (exitStatus != 0) {
+            System.err.println(" The process with rank " + processinfo.rank
+                    + " failed (exit status " + exitStatus + ").");
+            if (myExitStatus == 0) {
+                myExitStatus = exitStatus;
+            }
+        }
 
         // Increase count of finished processes.
         ++myFinishedCount;

@@ -73,6 +73,7 @@ import ffx.potential.nonbonded.COMRestraint;
 import ffx.potential.nonbonded.GeneralizedKirkwood;
 import ffx.potential.nonbonded.NCSRestraint;
 import ffx.potential.nonbonded.ParticleMeshEwald;
+import ffx.potential.nonbonded.RestrainCenterOfMass;
 import ffx.potential.nonbonded.RestrainGroups;
 import ffx.potential.nonbonded.VanDerWaals;
 import ffx.potential.nonbonded.VanDerWaalsTornado;
@@ -131,6 +132,7 @@ import static java.lang.Double.isInfinite;
 import static java.lang.Double.isNaN;
 import static java.lang.String.format;
 import static org.apache.commons.io.FilenameUtils.removeExtension;
+import static org.apache.commons.math3.util.FastMath.abs;
 import static org.apache.commons.math3.util.FastMath.max;
 import static org.apache.commons.math3.util.FastMath.min;
 import static org.apache.commons.math3.util.FastMath.sqrt;
@@ -152,6 +154,10 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
    * Convert from nanoseconds to seconds.
    */
   private static final double toSeconds = 1.0e-9;
+  /**
+   * Coordinates of this magnitude (in Angstroms) are only reached if a simulation is unstable.
+   */
+  private static final double MAX_COORDINATE = 1.0e6;
 
   /**
    * RestrainMode specifies how restrain terms are applied for dual topology calculations.
@@ -369,6 +375,10 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
    * The Restrain Groups energy term.
    */
   private final RestrainGroups restrainGroups;
+  /**
+   * Restrain the center of mass of the whole system (null if it is not restrained).
+   */
+  private final RestrainCenterOfMass restrainCenterOfMass;
 
   /**
    * Number of atoms in the system.
@@ -607,6 +617,10 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
    * The total COM Restraint Energy.
    */
   private double comRestraintEnergy;
+  /**
+   * The energy of the restraint on the center of mass of the whole system.
+   */
+  private double restrainCenterOfMassEnergy;
   /**
    * The total system energy.
    */
@@ -1297,6 +1311,12 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       comRestraint = null;
     }
 
+    if (properties.containsKey(RestrainCenterOfMass.PROPERTY)) {
+      restrainCenterOfMass = new RestrainCenterOfMass(molecularAssembly, crystal);
+    } else {
+      restrainCenterOfMass = null;
+    }
+
     // bondedRegion = new BondedRegion();
     maxDebugGradient = forceField.getDouble("MAX_DEBUG_GRADIENT", Double.POSITIVE_INFINITY);
 
@@ -1515,6 +1535,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     } catch (IllegalArgumentException e) {
       // If the dtPlatform is not recognized, ignore it.
     }
+    RestrainCenterOfMass.checkPlatform(assembly, platform);
 
     switch (platform) {
       case OMM, OMM_REF, OMM_CUDA, OMM_OPENCL:
@@ -1701,6 +1722,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       // Zero out potential energy of restraint terms
       double restrainEnergy = 0.0;
       restrainGroupEnergy = 0.0;
+      restrainCenterOfMassEnergy = 0.0;
       ncsEnergy = 0.0;
 
       // Zero out the potential energy of each non-bonded term.
@@ -1784,6 +1806,10 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
           comRestraintTime += System.nanoTime();
         }
 
+        // For RESPA, this is one of the rapidly varying terms.
+        if (restrainCenterOfMass != null && state != STATE.SLOW) {
+          restrainCenterOfMassEnergy = restrainCenterOfMass.energy(gradient);
+        }
 
         // Compute the MLP term.
         if (mlpTerm && mlpForce != null) {
@@ -1815,7 +1841,8 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
       totalTime = System.nanoTime() - totalTime;
 
       double totalBondedEnergy = forceFieldBondedEnergy + restrainEnergy
-          + mlpEnergy + ncsEnergy + comRestraintEnergy + restrainGroupEnergy;
+          + mlpEnergy + ncsEnergy + comRestraintEnergy + restrainGroupEnergy
+          + restrainCenterOfMassEnergy;
 
       totalNonBondedEnergy = vanDerWaalsEnergy + totalMultipoleEnergy;
       totalEnergy = totalBondedEnergy + totalNonBondedEnergy + solvationEnergy;
@@ -1862,8 +1889,6 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
    */
   @Override
   public double energy(double[] x, boolean verbose) {
-    assert Arrays.stream(x).allMatch(Double::isFinite);
-
     // Unscale the coordinates.
     unscaleCoordinates(x);
 
@@ -2324,6 +2349,10 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
           format("REMARK   3   %s %g (%d)\n", "COM RESTRAINT              : ", comRestraintEnergy,
               nAtoms));
     }
+    if (restrainCenterOfMass != null) {
+      sb.append(format("REMARK   3   %s %g (%d)\n", "CENTER OF MASS RESTRAINT   : ",
+          restrainCenterOfMassEnergy, nAtoms));
+    }
     if (vanderWaalsTerm) {
       sb.append(
           format("REMARK   3   %s %g (%d)\n", "VAN DER WAALS              : ", vanDerWaalsEnergy,
@@ -2745,7 +2774,7 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
   /**
    * The coordinate array should only contain active atoms.
    *
-   * @param coords the coordinates to set.
+   * @param coords the coordinates to set. An EnergyException is thrown if any of them is undefined or extreme.
    */
   public void setCoordinates(@Nullable double[] coords) {
     if (coords == null) {
@@ -2757,6 +2786,10 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
         double x = coords[index++];
         double y = coords[index++];
         double z = coords[index++];
+        // The comparisons are also false for NaN.
+        if (!(abs(x) < MAX_COORDINATE && abs(y) < MAX_COORDINATE && abs(z) < MAX_COORDINATE)) {
+          throw new EnergyException(format(" Undefined or extreme coordinates (%g, %g, %g) for atom:\n %s", x, y, z, a));
+        }
         a.moveTo(x, y, z);
       }
     }
@@ -2887,6 +2920,9 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
     if (comTerm) {
       sb.append(format("  %s %20.8f %12d %12.3f\n", "COM Restraint     ", comRestraintEnergy, nAtoms,
           comRestraintTime * toSeconds));
+    }
+    if (restrainCenterOfMass != null) {
+      sb.append(format("  %s %20.8f %12d\n", "Center of Mass    ", restrainCenterOfMassEnergy, nAtoms));
     }
     if (vanderWaalsTerm && nVanDerWaalInteractions > 0) {
       sb.append(format("  %s %20.8f %12d %12.3f\n", "Van der Waals     ", vanDerWaalsEnergy,
@@ -3070,6 +3106,25 @@ public class ForceFieldEnergy implements CrystalPotential, LambdaInterface {
    */
   public RestrainGroups getRestrainGroups() {
     return restrainGroups;
+  }
+
+  /**
+   * Getter for the restraint on the center of mass of the whole system.
+   *
+   * @return Returns the restraint, or null if there is none.
+   */
+  public RestrainCenterOfMass getRestrainCenterOfMass() {
+    return restrainCenterOfMass;
+  }
+
+  /**
+   * Getter for the energy of the restraint on the center of mass of the whole system.
+   *
+   * @return The energy from the last evaluation in kcal/mol (0 if only the bonded terms that depend on lambda
+   * were evaluated).
+   */
+  public double getRestrainCenterOfMassEnergy() {
+    return restrainCenterOfMassEnergy;
   }
 
   /**

@@ -189,6 +189,20 @@ public class MolecularDynamicsOpenMM extends MolecularDynamics {
       intervalSteps = (int) numSteps;
     }
 
+    try {
+      runDynamics(numSteps);
+    } catch (RuntimeException | Error e) {
+      resetAfterFailure();
+      throw e;
+    }
+  }
+
+  /**
+   * Run the simulation after the init method has been called.
+   *
+   * @param numSteps The number of MD steps.
+   */
+  private void runDynamics(long numSteps) {
     // Initialization, including reading a dyn file or initialization of velocity.
     preRunOps();
 
