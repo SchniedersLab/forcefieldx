@@ -100,6 +100,7 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.prefs.Preferences;
+import javax.annotation.Nullable;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JCheckBoxMenuItem;
@@ -832,6 +833,7 @@ public final class MainPanel extends JPanel implements ActionListener, ChangeLis
     for (String name : names) {
       File file = resolveName(name);
       if (file == null || !file.exists()) {
+        logger.log(Level.WARNING, "{0}: could not be found.", name);
         return null;
       }
       files.add(file);
@@ -1573,28 +1575,8 @@ public final class MainPanel extends JPanel implements ActionListener, ChangeLis
    * @return an array of {@link ffx.ui.FFXSystem} objects.
    */
   synchronized FFXSystem[] openWait(String file) {
-    Thread thread = open(file);
-    while (thread != null && thread.isAlive()) {
-      try {
-        wait(1);
-      } catch (InterruptedException e) {
-        String message = "Exception waiting for " + file + " to open.";
-        logger.log(Level.WARNING, message, e);
-        return null;
-      }
-    }
-
-    MolecularAssembly[] systems = activeFilter.getMolecularAssemblyArray();
-    if (systems != null) {
-      int n = systems.length;
-      FFXSystem[] ffxSystems = new FFXSystem[n];
-      FFXSystem[] allSystems = getHierarchy().getSystems();
-      int total = allSystems.length;
-      arraycopy(allSystems, total - n, ffxSystems, 0, n);
-      return ffxSystems;
-    } else {
-      return null;
-    }
+    int previous = getNumberOfSystems();
+    return waitForSystems(open(file), previous, file);
   }
 
   /**
@@ -1618,28 +1600,52 @@ public final class MainPanel extends JPanel implements ActionListener, ChangeLis
    * @return an array of {@link ffx.ui.FFXSystem} objects.
    */
   synchronized FFXSystem[] openWait(String[] files) {
-    Thread thread = open(files);
-    while (thread != null && thread.isAlive()) {
+    int previous = getNumberOfSystems();
+    return waitForSystems(open(files), previous, String.join(", ", files));
+  }
+
+  /**
+   * Wait for a file to open.
+   *
+   * @param thread   The thread that opens the file, or null if the file was not found.
+   * @param previous The number of systems before.
+   * @param name     The name of the file.
+   * @return The new systems.
+   * @throws IllegalArgumentException If the file was not opened. Otherwise, the previous system would be used
+   *                                  instead of this one.
+   */
+  private synchronized FFXSystem[] waitForSystems(@Nullable Thread thread, int previous, String name) {
+    if (thread == null) {
+      throw new IllegalArgumentException(format(" The file could not be found: %s", name));
+    }
+    while (thread.isAlive()) {
       try {
         wait(1);
       } catch (InterruptedException e) {
-        String message = "Exception waiting for " + files[0] + " to open.";
+        String message = "Exception waiting for " + name + " to open.";
         logger.log(Level.WARNING, message, e);
         return null;
       }
     }
 
-    MolecularAssembly[] systems = activeFilter.getMolecularAssemblyArray();
-    if (systems != null) {
-      int n = systems.length;
-      FFXSystem[] ffxSystems = new FFXSystem[n];
-      FFXSystem[] allSystems = getHierarchy().getSystems();
-      int total = allSystems.length;
-      arraycopy(allSystems, total - n, ffxSystems, 0, n);
-      return ffxSystems;
-    } else {
-      return null;
+    int n = getNumberOfSystems() - previous;
+    if (n < 1) {
+      throw new IllegalArgumentException(format(" The file could not be read: %s", name));
     }
+    FFXSystem[] systems = new FFXSystem[n];
+    arraycopy(getHierarchy().getSystems(), previous, systems, 0, n);
+    for (FFXSystem system : systems) {
+      // The thread stopped with an exception after the file was read.
+      if (system.getPotentialEnergy() == null) {
+        throw new IllegalArgumentException(format(" The force field could not be applied to: %s", name));
+      }
+    }
+    return systems;
+  }
+
+  private int getNumberOfSystems() {
+    FFXSystem[] systems = getHierarchy().getSystems();
+    return systems == null ? 0 : systems.length;
   }
 
   /**

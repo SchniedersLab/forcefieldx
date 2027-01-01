@@ -156,28 +156,20 @@ public class PotentialsFileOpener implements FileOpener {
       pwdPath = Paths.get(new File("").getAbsolutePath());
     }
     for (String filename : filenames) {
-      try {
-        File tryFile = new File(filename);
-        if (!(tryFile.exists() && tryFile.isFile())) {
-          continue;
-        }
-        Path absPath;
-        try {
-          absPath = Paths.get(tryFile.getCanonicalPath());
-        } catch (IOException ex) {
-          absPath = Paths.get(tryFile.getAbsolutePath());
-        }
-        Path thisPath = pwdPath.relativize(absPath);
-        fileList.add(tryFile);
-        pathList.add(thisPath);
-      } catch (Exception ex) {
-        // Simply continue.
+      File tryFile = new File(filename);
+      if (!tryFile.isFile()) {
+        throw new IllegalArgumentException(format(" The file could not be found: %s", filename));
       }
+      Path absPath;
+      try {
+        absPath = Paths.get(tryFile.getCanonicalPath());
+      } catch (IOException ex) {
+        absPath = Paths.get(tryFile.getAbsolutePath());
+      }
+      fileList.add(tryFile);
+      pathList.add(pwdPath.relativize(absPath));
     }
     int numAccepted = fileList.size();
-    if (numAccepted < 1) {
-      throw new IllegalArgumentException(" No valid files could be found to open.");
-    }
     allFiles = fileList.toArray(new File[numAccepted]);
     allPaths = pathList.toArray(new Path[numAccepted]);
     this.file = allFiles[0];
@@ -351,7 +343,7 @@ public class PotentialsFileOpener implements FileOpener {
           }
         }
       } else {
-        logger.warning(String.format(" Failed to read file %s", fileI));
+        throw new IllegalArgumentException(format(" The file could not be read: %s", fileI));
       }
     }
     activeAssembly = assemblies.get(0);

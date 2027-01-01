@@ -251,6 +251,9 @@ public class UIFileOpener implements FileOpener {
 
   private void stopTimer(FFXSystem ffxSystem) {
     time += System.nanoTime();
+    if (ffxSystem == null) {
+      return;
+    }
     logger.log(
         Level.INFO,
         "\n Opened {0} in {1} sec.",
