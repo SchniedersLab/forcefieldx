@@ -129,7 +129,8 @@ public final class HybridMLPForce extends MLPForce {
    */
   public HybridMLPForce(Atom[] atoms, @Nullable Crystal crystal, Path crystalPath, Path moleculePath,
       @Nullable Double cutoff, @Nullable Device device, double crystalReference, double moleculeReference) {
-    super(atoms, null, device, DataType.FLOAT64, (JsonNode) null);
+    // Choose the GPU of this process here, so that getDevice and the log give the one that both models use.
+    super(atoms, null, MLPDevice.validate(device, MLPDevice.CPU_AND_CUDA, "UMA"), DataType.FLOAT64, (JsonNode) null);
     if (!Double.isFinite(crystalReference) || !Double.isFinite(moleculeReference)) {
       throw new IllegalArgumentException("UMA hybrid reference energies must be finite.");
     }
@@ -141,7 +142,7 @@ public final class HybridMLPForce extends MLPForce {
     this.moleculeReference = moleculeReference;
     this.crystalGradient = new double[coordinateCount];
     this.molecules = new Molecule[atomIndices.size()];
-    this.crystalForce = new UMAForce(this.atoms, crystal, crystalPath, cutoff, device);
+    this.crystalForce = new UMAForce(this.atoms, crystal, crystalPath, cutoff, this.device);
     UMAForce firstMoleculeModel = null;
     try {
       Map<String, Molecule> kinds = new HashMap<>();
@@ -158,7 +159,7 @@ public final class HybridMLPForce extends MLPForce {
         if (known == null) {
           UMAForce moleculeModel;
           if (firstMoleculeModel == null) {
-            firstMoleculeModel = new UMAForce(moleculeAtoms, null, moleculePath, null, device);
+            firstMoleculeModel = new UMAForce(moleculeAtoms, null, moleculePath, null, this.device);
             moleculeModel = firstMoleculeModel;
           } else {
             moleculeModel = firstMoleculeModel.shareModel(moleculeAtoms);
