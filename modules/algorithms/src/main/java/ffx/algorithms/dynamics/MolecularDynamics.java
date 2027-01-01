@@ -65,6 +65,7 @@ import ffx.potential.extended.ExtendedSystem;
 import ffx.potential.openmm.OpenMMDualTopologyEnergy;
 import ffx.potential.openmm.OpenMMEnergy;
 import ffx.potential.parameters.ForceField;
+import ffx.potential.parsers.ArchiveFrames;
 import ffx.potential.parsers.DYNFilter;
 import ffx.potential.parsers.PDBFilter;
 import ffx.potential.parsers.XPHFilter;
@@ -73,6 +74,7 @@ import ffx.utilities.TinkerUtils;
 import org.apache.commons.configuration2.CompositeConfiguration;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -85,6 +87,9 @@ import static ffx.utilities.Constants.FSEC_TO_PSEC;
 import static ffx.utilities.Constants.KCAL_TO_GRAM_ANG2_PER_PS2;
 import static ffx.utilities.Constants.NS2SEC;
 import static ffx.utilities.FileUtils.relativePathTo;
+import static java.lang.Math.max;
+import static java.lang.Math.min;
+import static java.lang.Math.round;
 import static java.lang.String.format;
 import static java.util.Arrays.fill;
 import static org.apache.commons.io.FilenameUtils.getExtension;
@@ -205,6 +210,18 @@ public class MolecularDynamics implements Runnable, Terminatable {
    * The total simulation time.
    */
   protected double totalSimTime = 0.0;
+  /**
+   * True during a simulation that is continued until a total time is reached (see dynamicToTotalTime).
+   */
+  protected boolean continued = false;
+  /**
+   * For a continued simulation, the number of steps that were completed before the current run.
+   */
+  protected long previousSteps = 0;
+  /**
+   * The number of steps completed, including the previous steps.
+   */
+  protected long completedSteps = 0;
 
   /**
    * Time between writing out restart/checkpoint files in picoseconds.
@@ -678,6 +695,142 @@ public class MolecularDynamics implements Runnable, Terminatable {
   }
 
   /**
+   * Blocking molecular dynamics until the simulation has reached a total time. An earlier simulation is
+   * continued from its restart file, and new frames are appended to its archive. Without a restart file a new
+   * simulation is started.
+   * <p>
+   * The restart file contains the total time. If a job was stopped between two restart files, the frames after
+   * the last one are removed from the archive, because this part is simulated again. For a restart file
+   * without the time (from a simulation with a given number of steps), the time follows from the number of
+   * frames in the archive.
+   * <p>
+   * Equilibration precedes a new simulation. It is not part of the total time and not saved.
+   *
+   * @param totalTime          Total time in picoseconds.
+   * @param equilibrationSteps Number of equilibration steps before a new simulation.
+   * @param timeStep           Time step in femtoseconds.
+   * @param loggingInterval    Interval between printing/logging information in picoseconds.
+   * @param trajectoryInterval Interval between adding a frame to the trajectory file in picoseconds.
+   * @param temperature        Temperature in Kelvins.
+   * @param fileType           The type of the trajectory file, which must be XYZ or ARC.
+   * @param restartInterval    Interval between writing new restart files in picoseconds.
+   * @param dyn                The restart file.
+   * @throws IllegalArgumentException If the simulation cannot be continued with these arguments.
+   * @throws IllegalStateException    If the archive and the restart file do not belong together.
+   */
+  public void dynamicToTotalTime(double totalTime, long equilibrationSteps, double timeStep,
+                                 double loggingInterval, double trajectoryInterval, double temperature,
+                                 String fileType, double restartInterval, File dyn) {
+    if (!Double.isFinite(totalTime) || totalTime <= 0.0) {
+      throw new IllegalArgumentException(format(" The total time must be positive, but was %f psec.", totalTime));
+    }
+    if (!fileType.equalsIgnoreCase("XYZ") && !fileType.equalsIgnoreCase("ARC")) {
+      throw new IllegalArgumentException(" Only XYZ trajectories can be continued to a total time.");
+    }
+    setTimeStep(timeStep);
+    setTrajectoryFrequency(trajectoryInterval);
+    setRestartFrequency(restartInterval);
+
+    // Find the complete frames of each archive.
+    int n = molecularAssembly.length;
+    File[] archives = new File[n];
+    ArchiveFrames[] frames = new ArchiveFrames[n];
+    int fewest = Integer.MAX_VALUE;
+    int most = 0;
+    for (int i = 0; i < n; i++) {
+      File file = molecularAssembly[i].getFile().getAbsoluteFile();
+      archives[i] = new File(removeExtension(file.getPath()) + ".arc");
+      if (file.equals(archives[i])) {
+        throw new IllegalArgumentException(
+            format(" %s is both the input file and the archive of this simulation.", file));
+      }
+      File next = new File(archives[i].getPath() + "_2");
+      if (next.exists()) {
+        throw new IllegalStateException(format(
+            " %s is from a later simulation with a given number of steps. Append it to %s or remove it.",
+            next, archives[i].getName()));
+      }
+      try {
+        frames[i] = new ArchiveFrames(archives[i], molecularAssembly[i].getAtomArray().length);
+      } catch (IOException e) {
+        throw new IllegalStateException(" The archive cannot be continued." + e.getMessage(), e);
+      }
+      fewest = min(fewest, frames[i].getCount());
+      most = max(most, frames[i].getCount());
+    }
+
+    // Find the number of steps that were completed.
+    long steps = 0;
+    if (dyn.exists()) {
+      double time = DYNFilter.readTotalTime(dyn);
+      if (Double.isNaN(time)) {
+        // Restart files are written at multiples of the restart interval.
+        steps = (long) fewest * trajectoryFrequency;
+        steps -= steps % restartFrequency;
+        logger.info(format("\n %s does not contain the total time. The archive has %d frames, or %.4f psec.",
+            dyn.getName(), fewest, steps * dt));
+      } else {
+        steps = round(time / dt);
+      }
+    }
+
+    long totalSteps = round(totalTime / dt);
+    if (steps >= totalSteps) {
+      logger.info(format("\n The simulation is complete: %.4f of %.4f psec.", steps * dt, totalTime));
+      return;
+    }
+
+    // Each frame that was saved before the restart file was written must be present. At most one restart interval
+    // can follow.
+    int keep = (int) (steps / trajectoryFrequency);
+    if (fewest < keep || (long) most * trajectoryFrequency > steps + restartFrequency) {
+      throw new IllegalStateException(format(
+          " The restart file is at %.4f psec (%d frames), but the archive has %d frames. Use the save and"
+              + " restart intervals of the earlier simulation, or remove its files to start again.",
+          steps * dt, keep, fewest < keep ? fewest : most));
+    }
+
+    boolean initVelocities = true;
+    if (steps == 0 && equilibrationSteps > 0) {
+      logger.info("\n Beginning Equilibration");
+      boolean writeouts = automaticWriteouts;
+      automaticWriteouts = false;
+      try {
+        dynamic(equilibrationSteps, timeStep, loggingInterval, trajectoryInterval, temperature, true, fileType,
+            restartInterval, dyn);
+      } finally {
+        automaticWriteouts = writeouts;
+      }
+      initVelocities = false;
+    }
+
+    // Remove the frames that will be simulated again.
+    for (int i = 0; i < n; i++) {
+      int extra = frames[i].getCount() - keep;
+      try {
+        if (frames[i].truncate(keep)) {
+          logger.info(format("\n Removed %d frame(s) after the last restart file from %s.", extra,
+              archives[i].getName()));
+        }
+      } catch (IOException e) {
+        throw new IllegalStateException(format(" %s could not be changed.", archives[i]), e);
+      }
+    }
+    setArchiveFiles(archives);
+
+    logger.info(format("\n Simulating from %.4f to %.4f psec.", steps * dt, totalSteps * dt));
+    previousSteps = steps;
+    continued = true;
+    try {
+      dynamic(totalSteps - steps, timeStep, loggingInterval, trajectoryInterval, temperature, initVelocities,
+          fileType, restartInterval, dyn);
+    } finally {
+      continued = false;
+      previousSteps = 0;
+    }
+  }
+
+  /**
    * Clean up after an exception during a simulation, so that this instance can be used again (e.g., Monte
    * Carlo orthogonal space tempering reverts an unstable MD move and continues).
    */
@@ -896,10 +1049,12 @@ public class MolecularDynamics implements Runnable, Terminatable {
     }
 
     this.nSteps = nSteps;
-    totalSimTime = 0.0;
 
     // Convert the time step from femtoseconds to picoseconds.
     setTimeStep(timeStep);
+
+    completedSteps = previousSteps;
+    totalSimTime = previousSteps * dt;
 
     // Convert intervals in ps to frequencies in time steps.
     setLoggingFrequency(loggingInterval);
@@ -1182,7 +1337,9 @@ public class MolecularDynamics implements Runnable, Terminatable {
     double[] v = state.v();
     double[] a = state.a();
     double[] aPrevious = state.aPrevious();
-    if (dynFilter.writeDYN(restartFile, molecularAssembly[0].getCrystal(), x, v, a, aPrevious)) {
+    // A simulation with a given number of steps has its own archive, which begins at zero.
+    double totalTime = continued ? completedSteps * dt : Double.NaN;
+    if (dynFilter.writeDYN(restartFile, molecularAssembly[0].getCrystal(), x, v, a, aPrevious, totalTime)) {
       logger.log(basicLogging, format(" Wrote dynamics restart to:  %s.", dynName));
     } else {
       logger.log(basicLogging, format(" Writing dynamics restart failed:  %s.", dynName));
@@ -1412,6 +1569,11 @@ public class MolecularDynamics implements Runnable, Terminatable {
     // Add the potential energy of the slow degrees of freedom.
     if (integrator instanceof Respa) {
       potential.setEnergyTermState(Potential.STATE.BOTH);
+    }
+
+    // The next run continues from the last step of this one.
+    if (continued && automaticWriteouts && completedSteps % restartFrequency != 0) {
+      writeRestart();
     }
 
     // Log normal completion.
@@ -1663,13 +1825,14 @@ public class MolecularDynamics implements Runnable, Terminatable {
 
       // Log the current state every printFrequency steps.
       totalSimTime += dt;
-      time = logThermoForTime(step, time);
+      completedSteps = previousSteps + step;
+      time = logThermoForTime(completedSteps, time);
       if (step % printEsvFrequency == 0 && esvSystem != null) {
         logger.log(basicLogging, format(" %s", esvSystem.getLambdaList()));
       }
 
       if (automaticWriteouts) {
-        writeFilesForStep(step, true, true);
+        writeFilesForStep(completedSteps, true, true);
       }
 
       // Notify the algorithmListeners.

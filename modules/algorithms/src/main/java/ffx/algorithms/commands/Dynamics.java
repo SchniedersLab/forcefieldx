@@ -53,6 +53,7 @@ import ffx.utilities.FFXBinding;
 import org.apache.commons.io.FilenameUtils;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 import java.io.File;
@@ -83,6 +84,13 @@ public class Dynamics extends AlgorithmsCommand {
 
   @Mixin
   private RepExOptions repEx;
+
+  /**
+   * --tt or --totalTime Continue the simulation until this total time.
+   */
+  @Option(names = {"--tt", "--totalTime"}, paramLabel = "psec",
+      description = "Total simulation time (psec). An earlier simulation is continued in the same archive. Replaces -n.")
+  private Double totalTime = null;
 
   /**
    * A PDB or XYZ filename.
@@ -171,6 +179,10 @@ public class Dynamics extends AlgorithmsCommand {
     Comm world = Comm.world();
     int size = world.size();
 
+    if (totalTime != null && repEx.getRepEx()) {
+      throw new IllegalArgumentException(" A total time cannot be used with replica exchange.");
+    }
+
     if (!repEx.getRepEx() || size < 2) {
       logger.info("\n Running molecular dynamics on " + filename);
       // Restart File
@@ -181,8 +193,14 @@ public class Dynamics extends AlgorithmsCommand {
 
       molDyn = dynamicsOptions.getDynamics(writeOut, potential, activeAssembly, algorithmListener);
 
-      molDyn.dynamic(dynamicsOptions.getSteps(), dynamicsOptions.getDt(),
-          dynamicsOptions.getReport(), dynamicsOptions.getWrite(), dynamicsOptions.getTemperature(), true, dyn);
+      if (totalTime != null) {
+        molDyn.dynamicToTotalTime(totalTime, 0, dynamicsOptions.getDt(), dynamicsOptions.getReport(),
+            dynamicsOptions.getWrite(), dynamicsOptions.getTemperature(), writeOut.getFileType(),
+            dynamicsOptions.getCheckpoint(), new File(FilenameUtils.removeExtension(filename) + ".dyn"));
+      } else {
+        molDyn.dynamic(dynamicsOptions.getSteps(), dynamicsOptions.getDt(),
+            dynamicsOptions.getReport(), dynamicsOptions.getWrite(), dynamicsOptions.getTemperature(), true, dyn);
+      }
 
     } else {
       logger.info("\n Running replica exchange molecular dynamics on " + filename);

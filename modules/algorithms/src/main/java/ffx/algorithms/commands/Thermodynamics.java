@@ -121,6 +121,13 @@ public class Thermodynamics extends AlgorithmsCommand {
   public boolean verbose = false;
 
   /**
+   * --tt or --totalTime Continue the simulation until this total time.
+   */
+  @Option(names = {"--tt", "--totalTime"}, paramLabel = "psec",
+      description = "Total simulation time (psec). An earlier simulation is continued in the same archive. Replaces -n (only for --tA FIXED).")
+  public Double totalTime = null;
+
+  /**
    * The final argument(s) should be one or more filenames.
    */
   @Parameters(arity = "1..*", paramLabel = "files", description = "The atomic coordinate file in PDB or XYZ format.")
@@ -174,6 +181,10 @@ public class Thermodynamics extends AlgorithmsCommand {
     // Begin boilerplate "make a topology" code.
     if (!init()) {
       return this;
+    }
+
+    if (totalTime != null && thermodynamicsOptions.getAlgorithm() != ThermodynamicsAlgorithm.FIXED) {
+      throw new IllegalArgumentException(" A total time can only be used with --tA FIXED.");
     }
 
     // Determine the number of topologies to be read and allocate the array.
@@ -300,7 +311,8 @@ public class Thermodynamics extends AlgorithmsCommand {
       potential = barostatOptions.checkNPT(topologies[0], potential);
       // If one window fails, the others can finish.
       JobBackend.setIndependent(true);
-      thermodynamicsOptions.runFixedAlchemy(topologies, potential, dynamicsOptions, writeoutOptions, dyn, algorithmListener);
+      thermodynamicsOptions.runFixedAlchemy(topologies, potential, dynamicsOptions, writeoutOptions, totalTime, dyn,
+          algorithmListener);
       logger.info(" Done running fixed lambda sampling.");
     } else if (algorithm == ThermodynamicsAlgorithm.NEQ) {
       orthogonalSpaceTempering = null;

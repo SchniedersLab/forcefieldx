@@ -46,6 +46,7 @@ import ffx.potential.cli.WriteoutOptions;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Option;
 
+import javax.annotation.Nullable;
 import java.io.File;
 import java.util.Arrays;
 import java.util.Collections;
@@ -106,19 +107,28 @@ public class ThermodynamicsOptions {
    * @param crystalPotential    The Potential to be sampled.
    * @param dynamicsOptions     DynamicsOptions.
    * @param writeoutOptions     WriteoutOptions
+   * @param totalTime           Continue the window until this total time (psec), or null to use the number of steps.
    * @param dyn                 MD restart file
    * @param algorithmListener   AlgorithmListener
    * @return The MolecularDynamics object constructed.
    */
   public MolecularDynamics runFixedAlchemy(MolecularAssembly[] molecularAssemblies,
                                            CrystalPotential crystalPotential, DynamicsOptions dynamicsOptions,
-                                           WriteoutOptions writeoutOptions, File dyn, AlgorithmListener algorithmListener) {
+                                           WriteoutOptions writeoutOptions, @Nullable Double totalTime, File dyn,
+                                           AlgorithmListener algorithmListener) {
     dynamicsOptions.init();
 
     MolecularDynamics molDyn = dynamicsOptions.getDynamics(writeoutOptions, crystalPotential,
         molecularAssemblies[0], algorithmListener);
     for (int i = 1; i < molecularAssemblies.length; i++) {
       molDyn.addAssembly(molecularAssemblies[i]);
+    }
+
+    if (totalTime != null) {
+      molDyn.dynamicToTotalTime(totalTime, group.equilibrationSteps, dynamicsOptions.getDt(),
+          dynamicsOptions.getReport(), dynamicsOptions.getWrite(), dynamicsOptions.getTemperature(),
+          writeoutOptions.getFileType(), dynamicsOptions.getCheckpoint(), dyn);
+      return molDyn;
     }
 
     boolean initVelocities = true;

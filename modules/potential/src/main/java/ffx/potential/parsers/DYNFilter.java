@@ -45,8 +45,12 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static java.lang.Double.parseDouble;
 import static java.lang.String.format;
@@ -61,6 +65,10 @@ public class DYNFilter {
 
   private static final Logger logger = Logger.getLogger(DYNFilter.class.getName());
   private final String label;
+  /**
+   * The total time of a simulation follows its title.
+   */
+  private static final Pattern TOTAL_TIME = Pattern.compile("Total Time \\(psec\\): +(\\d+\\.\\d+) *$");
 
   /**
    * Constructor for DYNFilter.
@@ -184,6 +192,28 @@ public class DYNFilter {
   }
 
   /**
+   * Read the total time of the simulation from a restart file.
+   *
+   * @param dynFile The file to read.
+   * @return The total time in picoseconds, or NaN if the file does not contain it.
+   */
+  public static double readTotalTime(File dynFile) {
+    try (BufferedReader br = new BufferedReader(new FileReader(dynFile))) {
+      br.readLine();
+      String title = br.readLine();
+      if (title != null) {
+        Matcher matcher = TOTAL_TIME.matcher(title);
+        if (matcher.find()) {
+          return parseDouble(matcher.group(1));
+        }
+      }
+    } catch (IOException e) {
+      logger.log(Level.WARNING, " Exception reading dynamic restart file: " + dynFile, e);
+    }
+    return Double.NaN;
+  }
+
+  /**
    * writeDYN
    *
    * @param dynFile The file to write.
@@ -196,12 +226,34 @@ public class DYNFilter {
    */
   public boolean writeDYN(File dynFile, Crystal crystal, double[] x, double[] v, double[] a,
       double[] ap) {
-    try (FileWriter fw = new FileWriter(dynFile); BufferedWriter bw = new BufferedWriter(fw)) {
+    return writeDYN(dynFile, crystal, x, v, a, ap, Double.NaN);
+  }
+
+  /**
+   * Write a restart file. An existing file is replaced after the new one is complete, so that a job can be
+   * continued if it is killed here.
+   *
+   * @param dynFile The file to write.
+   * @param crystal The crystal unit cell.
+   * @param x The atomic coordinates.
+   * @param v The atomic velocities.
+   * @param a The atomic accelerations.
+   * @param ap The atomic previous accelerations.
+   * @param totalTime The total time of the simulation in picoseconds (not written if NaN).
+   * @return Returns true if the file was written successfully.
+   */
+  public boolean writeDYN(File dynFile, Crystal crystal, double[] x, double[] v, double[] a,
+      double[] ap, double totalTime) {
+    File newFile = new File(dynFile.getPath() + ".tmp");
+    try (FileWriter fw = new FileWriter(newFile); BufferedWriter bw = new BufferedWriter(fw)) {
       bw.write(" Number of Atoms and Title :\n");
       assert (x.length % 3 == 0);
       int numberOfAtoms = x.length / 3;
-      String output = format("%7d  %s\n", numberOfAtoms, label);
-      bw.write(output);
+      String output = format("%7d  %s", numberOfAtoms, label);
+      if (!Double.isNaN(totalTime)) {
+        output += format("  Total Time (psec): %.6f", totalTime);
+      }
+      bw.write(output + "\n");
       bw.write(" Periodic Box Dimensions :\n");
       Crystal unitCell = crystal.getUnitCell();
       bw.write(format("%26.16E%26.16E%26.16E\n", unitCell.a, unitCell.b, unitCell.c));
@@ -229,6 +281,12 @@ public class DYNFilter {
     } catch (IOException e) {
       String message = " Exception writing dynamic restart file " + dynFile;
       logger.log(Level.SEVERE, message, e);
+      return false;
+    }
+    try {
+      Files.move(newFile.toPath(), dynFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    } catch (IOException e) {
+      logger.log(Level.SEVERE, " Exception writing dynamic restart file " + dynFile, e);
       return false;
     }
     return true;

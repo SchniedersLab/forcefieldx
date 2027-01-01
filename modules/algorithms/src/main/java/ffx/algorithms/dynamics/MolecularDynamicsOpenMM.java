@@ -53,6 +53,7 @@ import java.io.File;
 import java.util.logging.Logger;
 
 import static ffx.utilities.Constants.NS2SEC;
+import static java.lang.Math.min;
 import static java.lang.String.format;
 
 /**
@@ -391,16 +392,22 @@ public class MolecularDynamicsOpenMM extends MolecularDynamics {
 
       // Take MD steps in OpenMM.
       long takeStepsTime = -System.nanoTime();
-      takeOpenMMSteps(intervalSteps);
+      int steps = intervalSteps;
+      if (continued) {
+        // Return to multiples of the interval, when files are written, and stop at the total time.
+        steps = (int) min(intervalSteps - completedSteps % intervalSteps, numSteps - i);
+      }
+      takeOpenMMSteps(steps);
       takeStepsTime += System.nanoTime();
       logger.finest(String.format("\n Took steps in %6.3f", takeStepsTime * NS2SEC));
-      totalSimTime += intervalSteps * dt;
+      totalSimTime += steps * dt;
 
       // Update the total step count.
-      i += intervalSteps;
+      i += steps;
+      completedSteps = previousSteps + i;
 
       long secondUpdateTime = -System.nanoTime();
-      updateFromOpenMM(i, running);
+      updateFromOpenMM(completedSteps, running);
       secondUpdateTime += System.nanoTime();
 
       logger.finest(format("\n Update finished in %6.3f", secondUpdateTime * NS2SEC));
