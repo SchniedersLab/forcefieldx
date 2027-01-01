@@ -37,11 +37,15 @@
 //******************************************************************************
 package ffx.algorithms.commands;
 
+import edu.rit.pj.Comm;
+import ffx.algorithms.ParallelStateEnergy;
 import ffx.algorithms.cli.AlgorithmsCommand;
+import ffx.algorithms.cli.LambdaListOptions;
 import ffx.crystal.CrystalPotential;
 import ffx.numerics.Potential;
 import ffx.numerics.estimator.BennettAcceptanceRatio;
 import ffx.numerics.estimator.EstimateBootstrapper;
+import ffx.numerics.estimator.MBARAnalysis;
 import ffx.numerics.estimator.MBARFilter;
 import ffx.numerics.estimator.MultistateBennettAcceptanceRatio;
 import ffx.numerics.estimator.MultistateBennettAcceptanceRatio.SeedType;
@@ -50,6 +54,7 @@ import ffx.potential.bonded.LambdaInterface;
 import ffx.potential.cli.AlchemicalOptions;
 import ffx.potential.cli.TopologyOptions;
 import ffx.potential.parsers.SystemFilter;
+import ffx.utilities.Constants;
 import ffx.utilities.FFXBinding;
 import org.apache.commons.io.FilenameUtils;
 import picocli.CommandLine.Command;
@@ -57,10 +62,17 @@ import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
+import javax.annotation.Nullable;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.StringJoiner;
+import java.util.stream.IntStream;
 
 import static java.lang.String.format;
 
@@ -81,6 +93,9 @@ public class MBAR extends AlgorithmsCommand {
   @Mixin
   private TopologyOptions topologyOptions;
 
+  @Mixin
+  private LambdaListOptions lambdaListOptions;
+
   @Option(names = {"--bar"}, paramLabel = "true",
       description = "Run BAR calculation as well using a subset of the MBAR data.")
   private boolean bar = true;
@@ -94,7 +109,7 @@ public class MBAR extends AlgorithmsCommand {
   private int numBootstrap = 0;
 
   @Option(names = {"--numLambda", "--nL", "--nw"}, paramLabel = "-1",
-      description = "Required for lambda energy evaluations. Ensure numLambda is consistent with the trajectory lambdas, i.e. gaps between traj can be filled easily. nL >> nTraj is recommended.")
+      description = "Number of evenly spaced lambda values for energy evaluations (or use --lambdas). Ensure numLambda is consistent with the trajectory lambdas, i.e. gaps between traj can be filled easily. nL >> nTraj is recommended.")
   private int numLambda = -1;
 
   @Option(names = {"--lambdaDerivative", "--lD"}, paramLabel = "false",
@@ -122,12 +137,24 @@ public class MBAR extends AlgorithmsCommand {
   private double tol = 1e-7;
 
   @Option(names = {"--ss", "--startSnapshot"}, paramLabel = "-1",
-      description = "Start at this snapshot when reading in tinker BAR files.")
+      description = "Start at this snapshot when reading in MBAR files (indexed from 0), to leave out the equilibration.")
   private int startingSnapshot = -1;
 
   @Option(names = {"--es", "--endSnapshot"}, paramLabel = "-1",
-      description = "End at this snapshot when reading in tinker BAR files.")
+      description = "End before this snapshot when reading in MBAR files (indexed from 0).")
   private int endingSnapshot = -1;
+
+  @Option(names = {"--allFrames", "--aF"}, paramLabel = "false", defaultValue = "false",
+      description = "Use all snapshots for the result, instead of only the independent ones. The uncertainties are then too small if successive snapshots are correlated.")
+  private boolean allFrames = false;
+
+  @Option(names = {"--molecules"}, paramLabel = "0", defaultValue = "0",
+      description = "Also report the free energy difference in kJ/mol per molecule for this number of molecules.")
+  private int molecules = 0;
+
+  @Option(names = {"--csv"}, paramLabel = "<file>", defaultValue = "",
+      description = "Write the free energy difference and the checks of its reliability to this CSV file.")
+  private String csv = "";
 
   @Option(names = {"--verbose"}, paramLabel = "false",
       description = "Log weight matrices, iterations, and other details.")
@@ -137,11 +164,14 @@ public class MBAR extends AlgorithmsCommand {
    * The path to MBAR/BAR files.
    */
   @Parameters(arity = "1..*", paramLabel = "files",
-      description = "Path to MBAR/BAR files to analyze or an PDB/XYZ in a directory with archive(s).")
+      description = "Directory of MBAR/BAR files to analyze. To write these files, a PDB/XYZ (or two for dual topology) in the directory of one window with its archive(s), or in the parent directory of all windows (0, 1, 2, ...).")
   private List<String> fileList = null;
 
   public MultistateBennettAcceptanceRatio mbar = null;
   private int numTopologies;
+  private MolecularAssembly[] molecularAssemblies;
+  private SystemFilter[] openers;
+  private CrystalPotential potential;
 
   /**
    * MBAR Constructor.
@@ -195,41 +225,9 @@ public class MBAR extends AlgorithmsCommand {
     }
     boolean isArc = !files[0].isDirectory();
 
-    // Write MBAR file if option is set
+    // Write MBAR files if a structure file is given.
     if (isArc) {
-      if (numLambda == -1) {
-        logger.severe("numLambda must be specified for lambda energy evaluations.");
-        return this;
-      }
-      // Get list of fileNames & check validity
-      File parent = files[0].getParentFile(); // Run directory
-      int window;
-      File outputDir;
-      if (outputDirectory.isEmpty()) {
-        window = Integer.parseInt(parent.getName()); // Run name should be int
-        outputDir = new File(parent.getParentFile(), "mbarFiles"); // Make mbarFiles
-        if (!outputDir.exists()) {
-          outputDir.mkdir();
-        }
-      } else {
-        outputDir = new File(outputDirectory);
-        if (!outputDir.exists()) {
-          outputDir.mkdir();
-        }
-        window = 0;
-      }
-      // Write MBAR file with window number, although this will be reassigned by the file filter based on
-      // placement relative to other fileNames with energy values.
-      File outputFile = new File(outputDir, "energy_" + window + ".mbar");
-      logger.info(format(" Temperature written to the MBAR file: %8.3f K", temperature));
-      double[][][] energiesAndDerivatives = getEnergyForLambdas(files, numLambda);
-      double[][] energies = energiesAndDerivatives[0]; // Long step!
-      MultistateBennettAcceptanceRatio.writeFile(energies, outputFile, temperature);
-      if (lambdaDerivative) {
-        double[][] lambdaDerivatives = energiesAndDerivatives[1];
-        File outputDerivFile = new File(outputDir, "derivatives_" + window + ".mbar");
-        MultistateBennettAcceptanceRatio.writeFile(lambdaDerivatives, outputDerivFile, temperature);
-      }
+      writeMBARFiles(files);
       return this;
     }
 
@@ -272,22 +270,27 @@ public class MBAR extends AlgorithmsCommand {
       logger.warning(" This is only correct if the windows were sampled at these temperatures.");
     }
 
-    // Runs calculation on class creation
-    mbar = filter.getMBAR(seed, tol);
-    this.mbar = mbar;
-    if (mbar == null) {
-      logger.severe("Could not create MBAR object.");
-      return this;
-    }
+    logger.info(format(" Lambda values: %s", Arrays.toString(filter.getLambdas())));
+
+    // Use the independent snapshots, unless the windows are not separate (continuous lambda).
+    MBARAnalysis analysis = filter.getAnalysis(seed, tol);
+    // All snapshots are needed for observables and bias data.
+    MultistateBennettAcceptanceRatio all = filter.getMBAR(seed, tol);
+    mbar = analysis == null || allFrames ? all : analysis.estimateFromIndependent();
 
     // Print out results
-    logger.info("\n MBAR Results:");
+    logger.info(format("\n MBAR Results (%s):", mbar == all ? "all snapshots" : "independent snapshots"));
     double[] dGs = mbar.getFreeEnergyDifferences();
     double[] uncertainties = mbar.getFEDifferenceUncertainties();
     logger.info(format(" Total dG = %10.4f +/- %10.4f kcal/mol\n",
         mbar.getTotalFreeEnergyDifference(), mbar.getTotalFEDifferenceUncertainty()));
     for (int i = 0; i < dGs.length; i++) {
       logger.info(format("   dG %3d = %10.4f +/- %10.4f kcal/mol", i, dGs[i], uncertainties[i]));
+    }
+    if (analysis != null) {
+      reportAnalysis(analysis, filter.getLambdas(), all);
+    } else if (!csv.isEmpty()) {
+      logger.warning(" A CSV file is not written for data from continuous lambda.");
     }
 
     logger.info("\n MBAR Enthalpy & Entropy Results:");
@@ -323,11 +326,11 @@ public class MBAR extends AlgorithmsCommand {
     }
     if (observableData) {
       logger.info("\n MBAR Observable Data: ");
-      double[] observableValues = mbar.getObservationEnsembleAverages();
+      double[] observableValues = all.getObservationEnsembleAverages();
       for (int i = 0; i < observableValues.length; i++) {
         logger.info(format("     %3d = %10.4f ", i, observableValues[i]));
       }
-      logger.info(" Integral:    " + mbar.getTIIntegral());
+      logger.info(" Integral:    " + all.getTIIntegral());
     }
     logger.info("\n");
     // BAR to compare (negligible difference if properly converged and doesn't take long at all)
@@ -423,22 +426,211 @@ public class MBAR extends AlgorithmsCommand {
     return sum;
   }
 
-  private double[][][] getEnergyForLambdas(File[] files, int nLambda) {
+  /**
+   * Report if the free energy difference can be trusted.
+   *
+   * @param analysis The analysis of the windows.
+   * @param lambdas  The lambda value of each window.
+   * @param all      The estimate from all snapshots.
+   */
+  private void reportAnalysis(MBARAnalysis analysis, double[] lambdas, MultistateBennettAcceptanceRatio all) {
+    int[] snapshots = analysis.getSnapshots();
+    int[] independent = analysis.getIndependentSnapshots();
+    double[] inefficiency = analysis.getStatisticalInefficiency();
+    double[][] overlap = mbar.getOverlap();
+    logger.info("\n Window   Lambda  Snapshots  Independent  Inefficiency  Overlap with Next");
+    for (int i = 0; i < lambdas.length; i++) {
+      String next = i < lambdas.length - 1 ? format("%17.3f", overlap[i][i + 1]) : "";
+      logger.info(format(" %6d %8.4f %10d %12d %13.1f  %s", i, lambdas[i], snapshots[i], independent[i],
+          inefficiency[i], next));
+    }
 
+    MultistateBennettAcceptanceRatio first = analysis.estimateFromHalf(false);
+    MultistateBennettAcceptanceRatio second = analysis.estimateFromHalf(true);
+    MultistateBennettAcceptanceRatio everyOther = analysis.estimateFromEveryOtherState();
+    String unit = molecules > 0 ? "kJ/mol per molecule" : "";
+    logger.info(format("\n Total Free Energy Difference (kcal/mol)           %s", unit));
+    logger.info(" Independent Snapshots  " + summary(allFrames ? analysis.estimateFromIndependent() : mbar));
+    logger.info(" All Snapshots          " + summary(all));
+    logger.info(" First Half             " + summary(first));
+    logger.info(" Second Half            " + summary(second));
+    logger.info(" Every Other Window     " + summary(everyOther));
+
+    List<String> notes = new ArrayList<>();
+    double smallest = MBARAnalysis.smallestOverlap(mbar);
+    logger.info(format("\n Smallest overlap between neighboring windows: %5.3f", smallest));
+    if (smallest < MBARAnalysis.MINIMUM_OVERLAP) {
+      notes.add("low overlap");
+      logger.warning(format(" The overlap is less than %4.2f, so more windows are needed.", MBARAnalysis.MINIMUM_OVERLAP));
+    }
+    if (first != null && second != null && MBARAnalysis.disagree(first, second)) {
+      notes.add("halves disagree");
+      logger.warning(" The halves of the simulations differ by more than 3 standard errors, so they are not converged.");
+    }
+    if (!csv.isEmpty()) {
+      writeCSV(snapshots, all, first, second, everyOther, smallest, String.join("; ", notes));
+    }
+  }
+
+  /**
+   * Describe the total free energy difference of an estimate.
+   */
+  private String summary(@Nullable MultistateBennettAcceptanceRatio estimate) {
+    if (estimate == null) {
+      return "         -";
+    }
+    double dG = estimate.getTotalFreeEnergyDifference();
+    double error = estimate.getTotalFEDifferenceUncertainty();
+    String text = format("%10.4f +/- %7.4f", dG, error);
+    if (molecules > 0) {
+      double scale = Constants.KCAL_TO_KJ / molecules;
+      text += format("          %10.3f +/- %6.3f", dG * scale, error * scale);
+    }
+    return text;
+  }
+
+  /**
+   * Write one row with the free energy differences and the checks of their reliability.
+   */
+  private void writeCSV(int[] snapshots, MultistateBennettAcceptanceRatio all,
+                        @Nullable MultistateBennettAcceptanceRatio first,
+                        @Nullable MultistateBennettAcceptanceRatio second,
+                        @Nullable MultistateBennettAcceptanceRatio everyOther, double overlap, String notes) {
+    String unit = molecules > 0 ? "kJ/mol per molecule" : "kcal/mol";
+    double scale = molecules > 0 ? Constants.KCAL_TO_KJ / molecules : 1.0;
+    StringJoiner names = new StringJoiner(",");
+    StringJoiner values = new StringJoiner(",");
+    names.add("Windows").add("Fewest snapshots").add("dG (" + unit + ")").add("Error (" + unit + ")");
+    values.add(Integer.toString(snapshots.length)).add(Integer.toString(Arrays.stream(snapshots).min().orElse(0)))
+        .add(Double.toString(scale * mbar.getTotalFreeEnergyDifference()))
+        .add(Double.toString(scale * mbar.getTotalFEDifferenceUncertainty()));
+    String[] labels = {"All snapshots", "First half", "Second half", "Every other window"};
+    MultistateBennettAcceptanceRatio[] estimates = {all, first, second, everyOther};
+    for (int i = 0; i < labels.length; i++) {
+      names.add(labels[i] + " (" + unit + ")");
+      values.add(estimates[i] == null ? "" : Double.toString(scale * estimates[i].getTotalFreeEnergyDifference()));
+    }
+    names.add("Smallest overlap").add("Notes");
+    values.add(Double.toString(overlap)).add(notes);
+    try {
+      Files.write(Path.of(csv), List.of(names.toString(), values.toString()));
+    } catch (IOException e) {
+      throw new IllegalArgumentException(format(" The CSV file could not be written: %s", csv), e);
+    }
+    logger.info(format(" Wrote %s", csv));
+  }
+
+  /**
+   * Evaluate the energies of one window, or those of all windows if the structure is in their parent directory.
+   *
+   * @param files The structure file of each topology.
+   */
+  private void writeMBARFiles(File[] files) {
+    double[] lambdas;
+    if (lambdaListOptions.isSpecified()) {
+      lambdas = lambdaListOptions.getLambdas();
+      if (numLambda != -1 && numLambda != lambdas.length) {
+        throw new IllegalArgumentException(
+            format(" There are %d states, but %d lambda values.", numLambda, lambdas.length));
+      }
+    } else if (numLambda > 1) {
+      lambdas = new double[numLambda];
+      for (int i = 0; i < numLambda; i++) {
+        lambdas[i] = (double) i / (numLambda - 1);
+      }
+    } else {
+      throw new IllegalArgumentException(
+          " The lambda values (--lambdas) or their number (--nL) must be specified for energy evaluations.");
+    }
+
+    // The archives are next to the structure for one window, and in subdirectories for all windows.
+    File parent = files[0].getParentFile();
+    String archive = FilenameUtils.getBaseName(files[0].getName()) + ".arc";
+    boolean allWindows = !new File(parent, archive).exists() && new File(new File(parent, "0"), archive).exists();
+    File outputDir;
+    int[] windows;
+    if (allWindows) {
+      // Each process evaluates some of the windows.
+      Comm world = Comm.world();
+      windows = IntStream.range(0, lambdas.length).filter(i -> i % world.size() == world.rank()).toArray();
+      outputDir = new File(parent, "mbarFiles");
+    } else if (outputDirectory.isEmpty()) {
+      try {
+        windows = new int[] {Integer.parseInt(parent.getName())}; // The name of the directory is the window.
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException(format(" No archives were found in %s or its subdirectories 0, 1, 2, ...",
+            parent));
+      }
+      outputDir = new File(parent.getParentFile(), "mbarFiles");
+    } else {
+      windows = new int[] {0};
+      outputDir = null;
+    }
+    if (!outputDirectory.isEmpty()) {
+      outputDir = new File(outputDirectory);
+    }
+
+    // Check for all archives before evaluating energies.
+    String[][] archives = new String[lambdas.length][files.length];
+    int nWindows = allWindows ? lambdas.length : 1;
+    for (int i = 0; i < nWindows; i++) {
+      for (int j = 0; j < files.length; j++) {
+        File directory = files[j].getParentFile();
+        File file = new File(allWindows ? new File(directory, Integer.toString(i)) : directory,
+            FilenameUtils.getBaseName(files[j].getName()) + ".arc");
+        if (!file.isFile()) {
+          throw new IllegalArgumentException(format(" The archive could not be found: %s", file));
+        }
+        archives[i][j] = file.getPath();
+      }
+    }
+    // Another process may create the directory at the same time.
+    if (!outputDir.mkdirs() && !outputDir.isDirectory()) {
+      throw new IllegalArgumentException(format(" The directory could not be created: %s", outputDir));
+    }
+
+    logger.info(format(" Temperature written to the MBAR file: %8.3f K", temperature));
+    openTopologies(files);
+    for (int window : windows) {
+      double[][][] energiesAndDerivatives = getEnergyForLambdas(archives[allWindows ? window : 0], lambdas);
+      // The file with the energies is written last, because it shows that the window is complete.
+      if (lambdaDerivative) {
+        MultistateBennettAcceptanceRatio.writeFile(energiesAndDerivatives[1],
+            new File(outputDir, "derivatives_" + window + ".mbar"), temperature, lambdas);
+      }
+      MultistateBennettAcceptanceRatio.writeFile(energiesAndDerivatives[0],
+          new File(outputDir, "energy_" + window + ".mbar"), temperature, lambdas);
+    }
+    if (allWindows) {
+      try {
+        // Wait for all processes to finish.
+        Comm.world().barrier();
+      } catch (IOException e) {
+        throw new IllegalStateException(" Exception waiting for the other processes.", e);
+      }
+    }
+  }
+
+  /**
+   * Open the structure of each topology.
+   *
+   * @param files The structure file of each topology.
+   */
+  private void openTopologies(File[] files) {
     // Determine the number of topologies to be read and allocate the array.
     numTopologies = files.length;
     int threadsPerTopology = topologyOptions.getThreadsPerTopology(numTopologies);
-    MolecularAssembly[] molecularAssemblies = new MolecularAssembly[numTopologies];
-    SystemFilter[] openers = new SystemFilter[numTopologies];
+    molecularAssemblies = new MolecularAssembly[numTopologies];
+    openers = new SystemFilter[numTopologies];
 
     // Turn on computation of lambda dependent properties.
     alchemicalOptions.setAlchemicalProperties();
     topologyOptions.setAlchemicalProperties(numTopologies);
 
     if (numTopologies == 2) {
-      logger.info(format(" Initializing two topologies for each window."));
+      logger.info(" Initializing two topologies for each window.");
     } else {
-      logger.info(format(" Initializing a single topology for each window."));
+      logger.info(" Initializing a single topology for each window.");
     }
 
     // Read in files and meta-details
@@ -450,29 +642,32 @@ public class MBAR extends AlgorithmsCommand {
 
     StringBuilder sb = new StringBuilder(format(
         "\n Performing FEP evaluations for: %s\n ", Arrays.toString(files)));
-    CrystalPotential potential = (CrystalPotential) topologyOptions.assemblePotential(molecularAssemblies, sb);
-    String[] arcFileName = new String[files.length];
+    potential = (CrystalPotential) topologyOptions.assemblePotential(molecularAssemblies, sb);
+  }
+
+  /**
+   * Evaluate each snapshot of a window at every lambda value.
+   *
+   * @param archives     The archive of each topology.
+   * @param lambdaValues The lambda values.
+   * @return The energies and their lambda derivatives [lambda][snapshot].
+   */
+  private double[][][] getEnergyForLambdas(String[] archives, double[] lambdaValues) {
     for (int j = 0; j < numTopologies; j++) {
       // Only use the first arc file (even if restarts happened)
-      arcFileName[j] = FilenameUtils.removeExtension(files[j].getAbsolutePath()) + ".arc";
-      File archiveFile = new File(arcFileName[j]);
+      File archiveFile = new File(archives[j]);
       openers[j].setFile(archiveFile);
       molecularAssemblies[j].setFile(archiveFile);
     }
 
-    // Slightly modified from BAR.groovy
-    int nSnapshots = openers[0].countNumModels();
+    int nSnapshots = ParallelStateEnergy.countSnapshots(openers, archives);
+    int nLambda = lambdaValues.length;
     double[] x = new double[potential.getNumberOfVariables()];
-    double[] lambdaValues = new double[nLambda];
+    double[] g = new double[x.length];
     double[][] energy = new double[nLambda][nSnapshots];
     double[][] lambdaDerivatives = new double[nLambda][nSnapshots];
-    for (int k = 0; k < lambdaValues.length; k++) {
-      lambdaValues[k] = (double) k / (nLambda - 1);
-      energy[k] = new double[nSnapshots];
-      lambdaDerivatives[k] = new double[nSnapshots];
-    }
     LambdaInterface linter1 = (LambdaInterface) potential;
-    logger.info(format("\n\n Performing energy evaluations for %d snapshots.", nSnapshots));
+    logger.info(format("\n\n Performing energy evaluations for %d snapshots of %s.", nSnapshots, archives[0]));
     logger.info(format(" Using %d lambda values.", nLambda));
     logger.info(format(" Using %d topologies.", numTopologies));
     logger.info(" Lambda values: " + Arrays.toString(lambdaValues));
@@ -481,7 +676,9 @@ public class MBAR extends AlgorithmsCommand {
       // Read coords
       boolean resetPosition = (i == 0);
       for (int n = 0; n < openers.length; n++) {
-        openers[n].readNext(resetPosition, false);
+        if (!openers[n].readNext(resetPosition, false)) {
+          throw new IllegalArgumentException(format(" Snapshot %d could not be read from: %s", i + 1, archives[n]));
+        }
         // The unit cell can differ between snapshots, so update each energy term that depends on it.
         molecularAssemblies[n].setCrystal(molecularAssemblies[n].getCrystal());
       }
@@ -490,12 +687,14 @@ public class MBAR extends AlgorithmsCommand {
       // Compute energies for each lambda
       StringBuilder sb2 = new StringBuilder().append("Snapshot ").append(i).append(" Energy Evaluations: ");
       StringBuilder sb3 = new StringBuilder().append("Snapshot ").append(i).append(" Lambda Derivatives: ");
-      for (int k = 0; k < lambdaValues.length; k++) {
+      for (int k = 0; k < nLambda; k++) {
         linter1.setLambda(lambdaValues[k]);
-        energy[k][i] = potential.energyAndGradient(x, new double[x.length * 3]);
         if (lambdaDerivative) {
+          energy[k][i] = potential.energyAndGradient(x, g);
           lambdaDerivatives[k][i] = linter1.getdEdL();
           sb3.append(" ").append(lambdaDerivatives[k][i]);
+        } else {
+          energy[k][i] = potential.energy(x, false);
         }
         sb2.append(" ").append(energy[k][i]);
       }
@@ -513,6 +712,6 @@ public class MBAR extends AlgorithmsCommand {
    */
   @Override
   public List<Potential> getPotentials() {
-    return Collections.emptyList();
+    return potential == null ? Collections.emptyList() : List.of(potential);
   }
 }

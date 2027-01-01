@@ -46,10 +46,13 @@ import ffx.numerics.Potential;
 import ffx.potential.MolecularAssembly;
 import ffx.potential.Utilities;
 import ffx.potential.bonded.LambdaInterface;
+import ffx.potential.parsers.ArchiveFrames;
 import ffx.potential.parsers.SystemFilter;
+import ffx.potential.parsers.XYZFilter;
 import org.apache.commons.configuration2.CompositeConfiguration;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.logging.Logger;
 
 import static java.lang.String.format;
@@ -278,7 +281,7 @@ public class ParallelStateEnergy {
                                 double[][] energy, String[][] fullFilePaths) {
     if (state % numProc == rank) {
       int workItem = state / numProc;
-      double[] vol = getEnergyForLambdas(lambdaValues, fullFilePaths[state], energy);
+      double[] vol = getEnergyForLambdas(state, lambdaValues, fullFilePaths[state], energy);
       int len = energy[0].length;
       nSamples[workItem] = len;
       energiesLowPJ[workItem] = new double[len];
@@ -321,6 +324,10 @@ public class ParallelStateEnergy {
           // Send all results to node 0.
           world.send(0, bufferNSamples);
           for (int workItem = 0; workItem < statesPerProcess; workItem++) {
+            if (numProc * workItem + rank >= nStates) {
+              // This process has fewer states than others.
+              break;
+            }
             bufferLow = DoubleBuf.buffer(energiesLowPJ[workItem]);
             bufferAt = DoubleBuf.buffer(energiesAtPJ[workItem]);
             bufferHigh = DoubleBuf.buffer(energiesHighPJ[workItem]);
@@ -370,7 +377,7 @@ public class ParallelStateEnergy {
       }
     } else {
       for (int i = 0; i < nStates; i++) {
-        int len = energiesAtPJ[rank].length;
+        int len = energiesAtPJ[i].length;
         energiesLow[i] = new double[len];
         energiesAt[i] = new double[len];
         energiesHigh[i] = new double[len];
@@ -384,14 +391,58 @@ public class ParallelStateEnergy {
   }
 
   /**
+   * Find the number of snapshots that can be read from every archive of a state.
+   *
+   * @param openers  The filter for each topology, which must be set to its archive.
+   * @param archives The archive of each topology.
+   * @return The number of snapshots.
+   * @throws IllegalArgumentException If an archive is missing or does not have a complete snapshot.
+   */
+  public static int countSnapshots(SystemFilter[] openers, String[] archives) {
+    int nSnapshots = Integer.MAX_VALUE;
+    boolean differ = false;
+    for (int i = 0; i < openers.length; i++) {
+      File archive = new File(archives[i]);
+      if (!archive.isFile()) {
+        throw new IllegalArgumentException(format(" The archive could not be found: %s", archives[i]));
+      }
+      int n = openers[i].countNumModels();
+      if (openers[i] instanceof XYZFilter) {
+        // The last snapshot is incomplete if the simulation was killed while writing it.
+        int complete;
+        try {
+          complete = new ArchiveFrames(archive, openers[i].getActiveMolecularSystem().getAtomArray().length).getCount();
+        } catch (IOException e) {
+          throw new IllegalArgumentException(format(" The archive could not be read: %s", e.getMessage()), e);
+        }
+        if (complete < n) {
+          logger.warning(format(" The last snapshot is incomplete and will not be used: %s", archives[i]));
+          n = complete;
+        }
+      }
+      if (n < 1) {
+        throw new IllegalArgumentException(format(" The archive does not have a snapshot: %s", archives[i]));
+      }
+      differ |= i > 0 && n != nSnapshots;
+      nSnapshots = Math.min(nSnapshots, n);
+    }
+    if (differ) {
+      logger.warning(format(" The archives of the topologies have different lengths; only %d snapshots will be used.",
+          nSnapshots));
+    }
+    return nSnapshots;
+  }
+
+  /**
    * Compute energy values for each lambda value.
    *
+   * @param state        The state.
    * @param lambdaValues The lambda values.
    * @param arcFileName  The archive file names.
    * @param energy       The energy values.
    * @return The volume of each snapshot.
    */
-  private double[] getEnergyForLambdas(double[] lambdaValues,
+  private double[] getEnergyForLambdas(int state, double[] lambdaValues,
                                        String[] arcFileName, double[][] energy) {
 
     int numTopologies = molecularAssemblies.length;
@@ -407,7 +458,7 @@ public class ParallelStateEnergy {
     sb.append("\n");
     logger.info(sb.toString());
 
-    int nSnapshots = openers[0].countNumModels();
+    int nSnapshots = countSnapshots(openers, arcFileName);
     double[] x = new double[potential.getNumberOfVariables()];
     double[] vol = new double[nSnapshots];
     int nLambdas = lambdaValues.length;
@@ -417,13 +468,10 @@ public class ParallelStateEnergy {
 
     LambdaInterface linter1 = (LambdaInterface) potential;
 
-    int endWindow = nStates - 1;
-    String endWindows = endWindow + File.separator;
-
-    if (arcFileName[0].contains(endWindows)) {
+    if (state == nStates - 1) {
       logger.info(format(" %s     %s   %s     %s   %s ", "Snapshot", "Lambda Low",
           "Energy Low", "Lambda At", "Energy At"));
-    } else if (arcFileName[0].contains("0/")) {
+    } else if (state == 0) {
       logger.info(format(" %s     %s   %s     %s   %s ", "Snapshot", "Lambda At",
           "Energy At", "Lambda High", "Energy High"));
     } else {
@@ -435,7 +483,10 @@ public class ParallelStateEnergy {
       boolean resetPosition = (i == 0);
       int nOpeners = openers.length;
       for (int n = 0; n < nOpeners; n++) {
-        openers[n].readNext(resetPosition, false);
+        if (!openers[n].readNext(resetPosition, false)) {
+          throw new IllegalArgumentException(
+              format(" Snapshot %d could not be read from: %s", i + 1, arcFileName[n]));
+        }
         // The unit cell can differ between snapshots, so update each energy term that depends on it.
         molecularAssemblies[n].setCrystal(molecularAssemblies[n].getCrystal());
       }

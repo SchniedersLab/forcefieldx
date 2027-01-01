@@ -39,6 +39,7 @@ package ffx.algorithms.commands;
 
 import ffx.algorithms.ParallelStateEnergy;
 import ffx.algorithms.cli.AlgorithmsCommand;
+import ffx.algorithms.cli.LambdaListOptions;
 import ffx.crystal.Crystal;
 import ffx.crystal.CrystalPotential;
 import ffx.numerics.Potential;
@@ -88,6 +89,9 @@ public class BAR extends AlgorithmsCommand {
 
   @Mixin
   private TopologyOptions topologyOptions;
+
+  @Mixin
+  private LambdaListOptions lambdaListOptions;
 
   /**
    * --eb or --evaluateBARFiles Read in Tinker BAR files and evaluate the free energy difference.
@@ -243,18 +247,34 @@ public class BAR extends AlgorithmsCommand {
       }
     }
 
+    // The windows are in subdirectories if there are more than two, or if their lambda values are listed.
+    boolean autodetect = nStates > 2;
+    if (lambdaListOptions.isSpecified()) {
+      lambdaValues = lambdaListOptions.getLambdas();
+      if (nStates != 2 && nStates != lambdaValues.length) {
+        throw new IllegalArgumentException(
+            format(" There are %d states, but %d lambda values.", nStates, lambdaValues.length));
+      }
+      nStates = lambdaValues.length;
+      autodetect = true;
+    } else if (autodetect) {
+      lambdaValues = new double[nStates];
+      for (int i = 0; i < nStates; i++) {
+        lambdaValues[i] = alchemicalOptions.getInitialLambda(nStates, i, true);
+      }
+    }
+
     // Evaluate free energy differences from BAR files.
     if (evaluateBARFiles) {
       // 1) Define the number of states and concordant BAR files (windows = states - 1).
       // 2) Read in the energy and volume data from BAR files.
       // 3) Compute the free energy differences.
       if (nFiles == 0) {
-        logger.info(" Please supply a BAR file or directory to be evaluated.");
-        return this;
+        throw new IllegalArgumentException(" Please supply a BAR file or directory to be evaluated.");
       }
 
       BARFilter[] barFilters = null;
-      if (nStates == 2 && nFiles == 1) {
+      if (nFiles == 1 && !autodetect) {
         // If the number of states is 2, evaluate a single BAR file.
         logger.info(format(" Evaluating a single BAR file: %s.", files[0]));
         barFilters = new BARFilter[1];
@@ -263,8 +283,8 @@ public class BAR extends AlgorithmsCommand {
         lambdaValues = new double[2];
         lambdaValues[0] = alchemicalOptions.getInitialLambda();
         lambdaValues[1] = lambda2;
-      } else if (nStates > 2 && nFiles == 1) {
-        // If the number of states is greater than 2, evaluate multiple BAR files from a directory.
+      } else if (nFiles == 1) {
+        // Otherwise, evaluate multiple BAR files from a directory.
         logger.info(format(" Evaluating BAR files from directory %s.", files[0]));
         // Auto-determine bar files from the "bar" subdirectory.
         logger.info(" Auto-detecting BAR files and lambda values.");
@@ -286,22 +306,15 @@ public class BAR extends AlgorithmsCommand {
               }))
               .forEach(path -> fileList.add(path.toString()));
         } catch (IOException e) {
-          logger.info(" Error reading files from a directory.\n" + e.toString());
-          e.printStackTrace();
-          return this;
+          throw new IllegalArgumentException(format(" The directory could not be read: %s", files[0]), e);
         }
 
         int numFiles = fileList.size();
         if (numFiles != nStates - 1) {
-          logger.info(format(" The number of bar files (%d) does not concord with the number of states (%d).", numFiles, nStates));
-          return this;
+          throw new IllegalArgumentException(
+              format(" The number of bar files (%d) does not concord with the number of states (%d).", numFiles, nStates));
         }
 
-        // Define the lambda values.
-        lambdaValues = new double[nStates];
-        for (int l = 0; l < nStates; l++) {
-          lambdaValues[l] = alchemicalOptions.getInitialLambda(nStates, l, true);
-        }
         barFilters = new BARFilter[numFiles];
         for (int i = 0; i < numFiles; i++) {
           String filename = fileList.get(i);
@@ -310,6 +323,9 @@ public class BAR extends AlgorithmsCommand {
           logger.info(format(" Window L=%6.4f to L=%6.4f from %s",
               lambdaValues[i], lambdaValues[i + 1], filename));
         }
+      } else {
+        throw new IllegalArgumentException(
+            format(" Please supply one BAR file or directory to be evaluated (not %d).", nFiles));
       }
 
       // Allocate space for energy and volume arrays.
@@ -336,8 +352,7 @@ public class BAR extends AlgorithmsCommand {
 
     numTopologies = 1;
     if (nFiles <= 1 && nStates < 2) {
-      logger.info(" At least two states must be specified");
-      return this;
+      throw new IllegalArgumentException(" At least two states must be specified.");
     } else if (nFiles == 1 && nStates >= 2) {
       logger.info(format(" Auto-detecting %d states for single topology:\n %s.", nStates, files[0]));
     } else if (nFiles == 2 && nStates >= 2) {
@@ -352,18 +367,11 @@ public class BAR extends AlgorithmsCommand {
       numTopologies = 2;
       nStates = 2;
     } else {
-      logger.info(format(" Inconsistent input of files (%3d) and/or states (%3d).", nFiles, nStates));
-      return this;
+      throw new IllegalArgumentException(
+          format(" Inconsistent input of files (%d) and/or states (%d).", nFiles, nStates));
     }
 
-    boolean autodetect = false;
-    if (nStates > 2) {
-      autodetect = true;
-      lambdaValues = new double[nStates];
-      for (int i = 0; i < nStates; i++) {
-        lambdaValues[i] = alchemicalOptions.getInitialLambda(nStates, i, true);
-      }
-    } else {
+    if (!autodetect) {
       // Otherwise we assume two ensembles at the given lambda values.
       lambdaValues = new double[2];
       lambdaValues[0] = alchemicalOptions.getInitialLambda(2, 0, true);
@@ -455,6 +463,15 @@ public class BAR extends AlgorithmsCommand {
         }
       }
 
+      // Check for all archives before evaluating energies.
+      for (String[] paths : fullFilePaths) {
+        for (String path : paths) {
+          if (!new File(path).isFile()) {
+            throw new IllegalArgumentException(format(" The archive could not be found: %s", path));
+          }
+        }
+      }
+
       // Initialize the ParallelEnergy class.
       ParallelStateEnergy pe = new ParallelStateEnergy(nStates, lambdaValues,
           topologies, potential, fullFilePaths, openers);
@@ -486,7 +503,9 @@ public class BAR extends AlgorithmsCommand {
             energiesAt[state + 1], volume[state], volume[state + 1], temperature, temperature);
         String barFileName = barFilePath + "window_" + String.valueOf(state) + ".bar";
         // Write out the TINKER style bar file. An existing file will be overwritten.
-        barFilter.writeFile(barFileName, isPBC, false);
+        if (!barFilter.writeFile(barFileName, isPBC, false)) {
+          throw new IllegalArgumentException(format(" The BAR file could not be written: %s", barFileName));
+        }
       }
     }
 
@@ -514,7 +533,9 @@ public class BAR extends AlgorithmsCommand {
 
     // Read energy values from BAR files.
     for (BARFilter barFilter : barFilters) {
-      barFilter.readFile();
+      if (!barFilter.readFile()) {
+        throw new IllegalArgumentException(format(" Energies could not be read from: %s", barFilter.getFile()));
+      }
     }
 
     // Assign values to the state arrays.

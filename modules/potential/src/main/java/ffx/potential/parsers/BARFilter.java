@@ -46,7 +46,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.logging.Logger;
 
-import static ffx.potential.parsers.SystemFilter.version;
 import static java.lang.Double.isNaN;
 import static java.lang.Double.parseDouble;
 import static java.lang.Integer.parseInt;
@@ -232,14 +231,12 @@ public class BARFilter {
           volume2[i] = vol2.get(i);
         }
       }
-      // Read blank lines at the top of the file
-      if (data == null) {
-        return false;
-      }
     } catch (IOException fileNotFoundException) {
       logger.warning(format(" Exception reading %s:\n %s", barFile, fileNotFoundException));
+      return false;
     }
-    return true;
+    // Both ensembles need energies.
+    return !ens1lam1.isEmpty() && !ens2lam1.isEmpty();
   }
 
   /**
@@ -258,7 +255,8 @@ public class BARFilter {
    *
    * @param saveFile The file to write to.
    * @param isPBC    include volume in the output file.
-   * @param append   If the append flag is true, "saveFile" will be appended to. Otherwise, the default versioning scheme will be applied.
+   * @param append   If the append flag is true, "saveFile" will be appended to. Otherwise, an existing file is replaced,
+   *                 so that a later evaluation does not use the previous energies.
    * @return True if successful.
    */
   public boolean writeFile(String saveFile, boolean isPBC, boolean append) {
@@ -267,9 +265,6 @@ public class BARFilter {
     String name = barFile.getName();
 
     File newFile = new File(saveFile);
-    if (!append) {
-      newFile = version(newFile);
-    }
 
     logger.info(format(" Writing BAR file: %s", newFile));
     try (FileWriter fw = new FileWriter(newFile,
@@ -286,7 +281,7 @@ public class BARFilter {
         }
       }
 
-      bw.write(format("%8d %9.3f  %s\n", snaps2, temperature1, name));
+      bw.write(format("%8d %9.3f  %s\n", snaps2, temperature2, name));
       for (int i = 0; i < snaps2; i++) {
         if (isNaN(e2l1[i]) || isNaN(e2l2[i])) {
           continue;

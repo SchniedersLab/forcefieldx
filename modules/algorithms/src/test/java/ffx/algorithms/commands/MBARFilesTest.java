@@ -57,7 +57,7 @@ public class MBARFilesTest extends AlgorithmsTest {
     @Test
     public void testMBARFiles() {
         String filepath = getResourcePath("testBar/mbarFiles");
-        String[] args = {"--seed", "zeros", "--nb", "0", filepath};
+        String[] args = {"--seed", "zeros", "--nb", "0", "--allFrames", filepath};
         binding.setVariable("args", args);
 
         MBAR mbar = new MBAR(binding).run();
@@ -103,7 +103,7 @@ public class MBARFilesTest extends AlgorithmsTest {
         Path mbarFiles = directory.resolve("mbarFiles");
         for (String name : List.of("energy_0", "energy_1", "derivatives_0", "derivatives_1")) {
             List<String> lines = Files.readAllLines(mbarFiles.resolve(name + ".mbar"));
-            Assert.assertEquals("Header of " + name, "2 310.0", lines.getFirst());
+            Assert.assertEquals("Header of " + name, "2 310.0 lambdas 0.0 1.0", lines.getFirst());
             Assert.assertEquals(3, lines.size());
         }
 

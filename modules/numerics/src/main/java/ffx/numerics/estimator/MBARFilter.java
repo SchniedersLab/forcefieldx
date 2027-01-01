@@ -46,7 +46,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.logging.Logger;
+import javax.annotation.Nullable;
 
+import static ffx.numerics.estimator.MultistateBennettAcceptanceRatio.LAMBDAS;
 import static org.apache.commons.lang3.math.NumberUtils.max;
 import static org.apache.commons.lang3.math.NumberUtils.min;
 
@@ -71,6 +73,10 @@ public class MBARFilter {
   private double[] temperatures;
   private int[] snaps;
   private final int[] numLambdas;
+  /**
+   * The lambda values from the files, or null if they do not have them.
+   */
+  private double[] lambdas;
   private int windowsRead;
   private int windows;
   private MultistateBennettAcceptanceRatio mbar;
@@ -129,10 +135,7 @@ public class MBARFilter {
    * @return an MBAR instance.
    */
   public MultistateBennettAcceptanceRatio getMBAR(SeedType seedType, double tolerance) {
-    double[] lambda = new double[windows];
-    for (int i = 0; i < windows; i++) {
-      lambda[i] = i / (windows - 1.0);
-    }
+    double[] lambda = getLambdas();
     if (eAll != null) {
       this.mbar = new MultistateBennettAcceptanceRatio(lambda, eAll, temperatures, tolerance, seedType);
     } else {
@@ -151,6 +154,34 @@ public class MBARFilter {
   }
 
   /**
+   * Get the lambda value of each window.
+   *
+   * @return The lambda values from the files, or evenly spaced values if the files do not have them.
+   */
+  public double[] getLambdas() {
+    if (lambdas != null && lambdas.length == windows) {
+      return lambdas.clone();
+    }
+    double[] lambda = new double[windows];
+    for (int i = 0; i < windows; i++) {
+      lambda[i] = i / (windows - 1.0);
+    }
+    return lambda;
+  }
+
+  /**
+   * Analyze the energies of the windows, including their correlation and overlap.
+   *
+   * @param seedType  the seed type to use.
+   * @param tolerance the tolerance to use.
+   * @return The analysis, or null if the windows are not separate (continuous lambda).
+   */
+  @Nullable
+  public MBARAnalysis getAnalysis(SeedType seedType, double tolerance) {
+    return eAll == null ? null : new MBARAnalysis(getLambdas(), eAll, temperatures, tolerance, seedType);
+  }
+
+  /**
    * 10% of the total samples at different time points.
    *
    * @param seedType  the seed type to use.
@@ -158,14 +189,11 @@ public class MBARFilter {
    * @return an array of MBAR objects
    */
   public MultistateBennettAcceptanceRatio[] getPeriodComparisonMBAR(SeedType seedType, double tolerance) {
-    double[] lambda = new double[windows];
-    for (int i = 0; i < windows; i++) {
-      lambda[i] = i / (windows - 1.0);
-    }
+    double[] lambda = getLambdas();
     MultistateBennettAcceptanceRatio[] mbar = new MultistateBennettAcceptanceRatio[10];
     for (int i = 0; i < 10; i++) {
       double[][][] e = new double[windows][][];
-      int maxSamples = max(snaps);
+      int maxSamples = eAll[0][0].length;
       int timePeriod = maxSamples / 10;
       for (int j = 0; j < windows; j++) {
         e[j] = new double[windows][];
@@ -316,6 +344,14 @@ public class MBARFilter {
       }
       String[] tokens = line.trim().split("\\t *| +");
       temperatures[state] = Double.parseDouble(tokens[1]);
+      if (tokens.length > 2 && tokens[2].equals(LAMBDAS)) {
+        double[] values = Arrays.stream(tokens, 3, tokens.length).mapToDouble(Double::parseDouble).toArray();
+        if (lambdas != null && !Arrays.equals(lambdas, values)) {
+          throw new IllegalArgumentException(
+              " The lambda values differ from those of the other files: " + tempBarFile.getAbsolutePath());
+        }
+        lambdas = values;
+      }
       // Read energies (however many there are)
       int count = 0;
       numLambda = 0;
@@ -333,6 +369,10 @@ public class MBARFilter {
         line = br1.readLine();
       }
       numLambdas[state] = numLambda;
+      if (lambdas != null && count > 0 && lambdas.length != numLambda) {
+        throw new IllegalArgumentException(" The number of lambda values does not match the number of energies: "
+            + tempBarFile.getAbsolutePath());
+      }
       if (state != 0 && numLambdas[0] == 0) { // If the zeroth window is missing this wasn't set yet
         numLambdas[0] = numLambda;
       }
@@ -393,17 +433,17 @@ public class MBARFilter {
   }
 
   /**
-   * Set the end snapshot.
+   * Set the end snapshot. If a start snapshot is used, it must be set first.
    *
-   * @param endIndex the end index.
+   * @param endIndex the end index (exclusive), which counts from the first snapshot of the files.
    */
   public void setEndSnapshot(int endIndex) {
     this.endIndex = endIndex;
     if (oneFile) {
       for (int i = 0; i < eAllFlat.length; i++) {
         try {
-          eAllFlat[i] = Arrays.copyOfRange(eAllFlat[i], 0, endIndex);
-        } catch (ArrayIndexOutOfBoundsException e) {
+          eAllFlat[i] = Arrays.copyOf(eAllFlat[i], min(endIndex - max(startIndex, 0), eAllFlat[i].length));
+        } catch (NegativeArraySizeException e) {
           logger.severe("End index " + endIndex + " is out of bounds for file " + barFiles[i].getName());
         }
       }
@@ -411,8 +451,8 @@ public class MBARFilter {
       for (int i = 0; i < eAll.length; i++) {
         for (int j = 0; j < eAll[0].length; j++) {
           try {
-            eAll[i][j] = Arrays.copyOfRange(eAll[i][j], 0, endIndex);
-          } catch (ArrayIndexOutOfBoundsException e) {
+            eAll[i][j] = Arrays.copyOf(eAll[i][j], min(endIndex - max(startIndex, 0), eAll[i][j].length));
+          } catch (NegativeArraySizeException e) {
             logger.severe("End index " + endIndex + " is out of bounds for file " + barFiles[i].getName());
           }
         }

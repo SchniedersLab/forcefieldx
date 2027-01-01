@@ -60,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.logging.Logger;
+import javax.annotation.Nullable;
 
 import static ffx.numerics.estimator.EstimateBootstrapper.getBootstrapIndices;
 import static ffx.numerics.estimator.Zwanzig.Directionality.BACKWARDS;
@@ -93,6 +94,10 @@ import static org.apache.commons.math3.util.FastMath.sqrt;
  */
 public class MultistateBennettAcceptanceRatio extends SequentialEstimator implements BootstrappableEstimator, OptimizationInterface {
   private static final Logger logger = Logger.getLogger(MultistateBennettAcceptanceRatio.class.getName());
+  /**
+   * This word is followed by the lambda values on the first line of an MBAR file.
+   */
+  static final String LAMBDAS = "lambdas";
   /**
    * Default MBAR convergence tolerance.
    */
@@ -895,9 +900,32 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
   }
 
   public double getTIIntegral() {
-    DataSet dSet = new DoublesDataSet(Integrate1DNumeric.generateXPoints(0, 1, mbarObservableEnsembleAverages.length, false),
-        mbarObservableEnsembleAverages, false);
+    // Use the lambda value of each average, because they may not be evenly spaced.
+    int n = mbarObservableEnsembleAverages.length;
+    double[] x = n == lamValues.length ? lamValues : Integrate1DNumeric.generateXPoints(0, 1, n, false);
+    DataSet dSet = new DoublesDataSet(x, mbarObservableEnsembleAverages, false);
     return Integrate1DNumeric.integrateData(dSet, Integrate1DNumeric.IntegrationSide.LEFT, Integrate1DNumeric.IntegrationType.TRAPEZOIDAL);
+  }
+
+  /**
+   * Get the overlap matrix. Element [i][j] is the average probability that a snapshot from state i would be
+   * attributed to state j, so each row sums to 1. Neighboring states need overlap for a reliable result.
+   *
+   * @return The overlap matrix.
+   */
+  public double[][] getOverlap() {
+    double[][] w = mbarW(reducedPotentials, samplesPerState, reducedFreeEnergies);
+    double[][] overlap = new double[nLambdaStates][nLambdaStates];
+    for (int i = 0; i < nLambdaStates; i++) {
+      for (int j = 0; j < nLambdaStates; j++) {
+        double sum = 0.0;
+        for (int n = 0; n < w[i].length; n++) {
+          sum += w[i][n] * w[j][n];
+        }
+        overlap[i][j] = samplesPerState[j] * sum;
+      }
+    }
+    return overlap;
   }
 
   /**
@@ -1475,10 +1503,28 @@ public class MultistateBennettAcceptanceRatio extends SequentialEstimator implem
   }
 
   public static void writeFile(double[][] energies, File file, double temperature) {
+    writeFile(energies, file, temperature, null);
+  }
+
+  /**
+   * Writes energies to a file, with the lambda values where they were evaluated on the first line.
+   *
+   * @param energies    The energies [lambda][snapshot].
+   * @param file        The file to write.
+   * @param temperature The temperature of the simulation (K).
+   * @param lambdas     The lambda values, or null if they are evenly spaced.
+   */
+  public static void writeFile(double[][] energies, File file, double temperature, @Nullable double[] lambdas) {
     try (FileWriter fw = new FileWriter(file);
          BufferedWriter bw = new BufferedWriter(fw)) {
       // Write the number of snapshots and the temperature on the first line
       bw.write(energies[0].length + " " + temperature);
+      if (lambdas != null) {
+        bw.write(" " + LAMBDAS);
+        for (double lambda : lambdas) {
+          bw.write(" " + lambda);
+        }
+      }
       bw.newLine();
 
       // Write the energies

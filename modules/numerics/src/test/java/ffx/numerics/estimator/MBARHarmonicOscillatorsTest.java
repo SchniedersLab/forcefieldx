@@ -162,6 +162,7 @@ public class MBARHarmonicOscillatorsTest extends FFXTest {
 
   private static MultistateBennettAcceptanceRatio createMBAR(double[][][][] data) {
     double[] lambda = new double[data[0].length];
+    Arrays.setAll(lambda, i -> i / (lambda.length - 1.0));
     return new MultistateBennettAcceptanceRatio(lambda, data[0], new double[]{TEMPERATURE}, 1.0E-7,
         MultistateBennettAcceptanceRatio.SeedType.ZEROS);
   }
