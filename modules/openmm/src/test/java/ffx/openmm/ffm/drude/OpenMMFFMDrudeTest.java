@@ -81,8 +81,7 @@ public class OpenMMFFMDrudeTest {
   @Test
   public void testBaseDrudeIntegrator() {
     try (DrudeIntegrator integrator = new DrudeIntegrator(0.001)) {
-      assertEquals(0.0, integrator.getDrudeTemperature(), 0.0);
-      assertEquals(0.0, integrator.getMaxDrudeDistance(), 0.0);
+      // The native base class does not initialize its values, so there are no defaults to check.
       integrator.setDrudeTemperature(1.0);
       integrator.setMaxDrudeDistance(0.03);
       integrator.setRandomNumberSeed(14);

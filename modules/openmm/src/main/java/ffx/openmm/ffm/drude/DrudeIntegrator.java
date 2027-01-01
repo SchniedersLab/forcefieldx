@@ -65,9 +65,13 @@ public class DrudeIntegrator extends Integrator {
   }
 
   /**
-   * Create a base Drude integrator with the specified time step.
+   * Create a base Drude integrator.
    *
-   * @param stepSize Integration time step in picoseconds.
+   * <p>The native base class ignores the time step and does not initialize any value, so each value is
+   * undefined until it is set. Use a derived class, such as {@link DrudeLangevinIntegrator}, for
+   * simulations.</p>
+   *
+   * @param stepSize Integration time step in picoseconds (ignored by the native base class).
    */
   public DrudeIntegrator(double stepSize) {
     super(create(stepSize));
