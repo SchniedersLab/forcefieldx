@@ -61,6 +61,7 @@ import org.codehaus.groovy.runtime.MethodClosure;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.Language;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.graalvm.polyglot.proxy.ProxyArray;
@@ -87,6 +88,7 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.io.File;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -663,7 +665,8 @@ public class ModelingShell extends Console implements AlgorithmListener {
       String language = Source.findLanguage(file);
       logger.info(" Detected script language: " + language);
       Source source = Source.newBuilder(language, file).build();
-      try (Context context = getContext(language)) {
+      int exitStatus = 0;
+      try (Context context = getContext(language, file, argList)) {
 
         // Get the bindings for the language.
         Value bindings = context.getBindings(language);
@@ -672,12 +675,28 @@ public class ModelingShell extends Console implements AlgorithmListener {
         ProxyArray argArray = ProxyArray.fromList(objList);
         bindings.putMember("args", argArray);
         // Run the file using the current Shell and its Binding.
-        Value result = context.eval(source);
+        context.eval(source);
         logger.info(" Execution of Polyglot script completed.");
+      } catch (PolyglotException ex) {
+        if (ex.isExit()) {
+          // The script ended itself, for example with sys.exit(1).
+          exitStatus = ex.getExitStatus();
+          // Python prints the text given to sys.exit, such as sys.exit("The input file is missing.").
+          String message = ex.getMessage();
+          if (message != null && !message.matches("SystemExit(: -?\\d+)?")) {
+            logger.info(" " + message.replaceFirst("^SystemExit: ", ""));
+          }
+          logger.info(" Execution of Polyglot script completed with exit status " + exitStatus + ".");
+        } else {
+          logger.log(Level.SEVERE, " Uncaught error: FFX is shutting down.\n", ex);
+        }
       } catch (Exception ex) {
         logger.log(Level.SEVERE, " Uncaught error: FFX is shutting down.\n", ex);
       }
       after();
+      if (headless && exitStatus != 0) {
+        mainPanel.exit(exitStatus);
+      }
     } catch (Exception e) {
       // Replacing this with a "Multi-Catch" leads to specific Exceptions not present in some versions of Groovy.
       String message = "Error evaluating script.";
@@ -689,28 +708,66 @@ public class ModelingShell extends Console implements AlgorithmListener {
    * Create a Polyglot Context for the specified language.
    *
    * @param language a String specifying the language.
+   * @param file     the script.
+   * @param argList  List of String inputs to the script.
    * @return a Polyglot Context.
    */
-  private Context getContext(String language) {
+  static Context getContext(String language, File file, List<String> argList) {
+    Context.Builder builder = Context.newBuilder(language).allowAllAccess(true);
     if (language.equalsIgnoreCase("python")) {
-      // For Python, try to locate the Graal Python executable.
+      // The script and its arguments become sys.argv.
+      List<String> argv = new ArrayList<>();
+      argv.add(file.getPath());
+      argv.addAll(argList);
+      builder.arguments(language, argv.toArray(new String[0]));
 
-      // The default location is $FFX_HOME/ffx_venv/bin/graalpy.
-      String FFX_HOME = System.getProperty("basedir");
-      Path graalpy = Paths.get(FFX_HOME, "ffx_venv", "bin", "graalpy");
+      // Python looks for modules next to the script. Add the current directory.
+      builder.option("python.PythonPath", ".");
 
-      // Override the default location with the -Dgraalpy=path.to.graalpy option.
-      String graalpyString = System.getProperty("graalpy", graalpy.toString());
-      graalpy = Paths.get(graalpyString);
-      if (graalpy.toFile().exists()) {
+      // By default, the output of a child process is not written to the file given by stdout=file. This works with
+      // native system calls. Their output always goes to the terminal, so the GUI does not use them.
+      if (java.awt.GraphicsEnvironment.isHeadless()) {
+        builder.option("python.PosixModuleBackend", "native");
+        builder.option("log.python.com.oracle.graal.python.runtime.PythonContext.level", "SEVERE");
+      }
+
+      // Packages such as NumPy are only found if the site module is imported.
+      Path graalpy = findGraalPy();
+      if (graalpy != null) {
         logger.info(" graalpy (-Dgraalpy=path.to.graalpy):             " + graalpy);
-        return Context.newBuilder(language).allowAllAccess(true).
-            option("python.Executable", graalpyString).
-            option("python.PythonPath", ".").build();
+        builder.option("python.Executable", graalpy.toString());
+        builder.option("python.ForceImportSite", "true");
+        builder.option("python.WarnExperimentalFeatures", "false");
       }
     }
-    // Fall through to default.
-    return Context.newBuilder(language).allowAllAccess(true).build();
+    return builder.build();
+  }
+
+  /**
+   * Find the Graal Python executable of an environment with additional packages.
+   *
+   * @return The path given by -Dgraalpy=path.to.graalpy, the environment built with "mvn -P python"
+   *     ($FFX_HOME/python-resources/venv), the one in $FFX_HOME/ffx_venv, or null if none of them exists.
+   */
+  static Path findGraalPy() {
+    List<Path> paths = new ArrayList<>();
+    String graalpy = System.getProperty("graalpy");
+    String home = System.getProperty("basedir");
+    if (graalpy != null) {
+      paths.add(Paths.get(graalpy));
+    } else if (home != null) {
+      paths.add(Paths.get(home, "python-resources", "venv", "bin", "graalpy"));
+      paths.add(Paths.get(home, "ffx_venv", "bin", "graalpy"));
+    }
+    for (Path path : paths) {
+      if (Files.exists(path)) {
+        return path;
+      }
+    }
+    if (graalpy != null) {
+      logger.warning(" The Python executable given with -Dgraalpy does not exist: " + graalpy);
+    }
+    return null;
   }
 
   /**

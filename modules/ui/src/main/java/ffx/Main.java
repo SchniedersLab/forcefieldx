@@ -73,6 +73,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -271,7 +272,7 @@ public final class Main extends JFrame {
     header(args);
 
     // Print out help for the command line interface.
-    if (GraphicsEnvironment.isHeadless() && args.length < 2) {
+    if (GraphicsEnvironment.isHeadless() && args.length < 2 && !(args.length == 1 && isScript(args[0]))) {
       if (args.length == 1 && args[0].toUpperCase().contains("TEST")) {
         commandLineInterfaceHelp(true);
       }
@@ -295,6 +296,16 @@ public final class Main extends JFrame {
     }
 
     return commandLineFile;
+  }
+
+  /**
+   * Determine if an argument is the name of a script, which can be run without any further arguments.
+   *
+   * @param argument The command line argument.
+   * @return True if the argument has the extension of a Groovy or Python script.
+   */
+  static boolean isScript(String argument) {
+    return Set.of("groovy", "gvy", "gy", "gsh", "py").contains(FilenameUtils.getExtension(argument).toLowerCase());
   }
 
   /**

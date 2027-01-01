@@ -1127,13 +1127,22 @@ public final class MainPanel extends JPanel implements ActionListener, ChangeLis
    */
   void exit(ExitStatus exitStatus) {
     // Package-private out of conservatism; may be safe to make public.
+    exit(exitStatus.getExitCode());
+  }
+
+  /**
+   * exit with a status chosen by a script.
+   *
+   * @param exitCode The exit code of this process.
+   */
+  void exit(int exitCode) {
     savePrefs();
 
     Resources.logResources();
 
     // If this process is part of a parallel job, the job must know that it failed.
-    JobBackend.setExitStatus(exitStatus.getExitCode());
-    System.exit(exitStatus.getExitCode());
+    JobBackend.setExitStatus(exitCode);
+    System.exit(exitCode);
   }
 
   /**

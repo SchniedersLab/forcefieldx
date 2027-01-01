@@ -120,10 +120,12 @@
               </p>
               <p>
                 Python is a popular language for scientific computing, which is now supported in by an embedded
-                <a href="https://www.graalvm.org/latest/reference-manual/python/">Python v. 3.10 engine.</a>
+                <a href="https://www.graalvm.org/latest/reference-manual/python/">Python v. 3.13 engine.</a>
                 Example Python scripts can be found in the "python" directory.
                 Just like for Groovy, you can send Python scripts to the "ffx" or "ffxc" start-up commands for
-                execution.
+                execution (e.g., "ffxc script.py arguments"). The arguments are available from "sys.argv", and
+                the value given to "sys.exit" is the exit status of "ffxc". To use NumPy, build its environment
+                once with "mvn -P python".
               </p>
             </td>
           </tr>
