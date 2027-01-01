@@ -89,6 +89,7 @@ import java.awt.Rectangle;
 import java.io.File;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -760,7 +761,9 @@ public class ModelingShell extends Console implements AlgorithmListener {
       paths.add(Paths.get(home, "ffx_venv", "bin", "graalpy"));
     }
     for (Path path : paths) {
-      if (Files.exists(path)) {
+      // The executable is a link into the Maven target directory, which "mvn clean" deletes. The environment only
+      // needs its location, so do not follow the link.
+      if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
         return path;
       }
     }

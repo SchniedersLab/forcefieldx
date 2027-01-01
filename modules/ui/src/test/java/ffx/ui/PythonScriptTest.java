@@ -141,6 +141,11 @@ public class PythonScriptTest extends FFXTest {
         System.setProperty("graalpy", graalpy.toString());
       }
       assertEquals(graalpy, ModelingShell.findGraalPy());
+
+      // Maven creates a link into the target directory, which "mvn clean" deletes.
+      Files.delete(graalpy);
+      Files.createSymbolicLink(graalpy, home.resolve("target").resolve("graalpy"));
+      assertEquals(graalpy, ModelingShell.findGraalPy());
     }
     System.setProperty("graalpy", home.resolve("missing").toString());
     assertNull(ModelingShell.findGraalPy());
