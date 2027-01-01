@@ -20,6 +20,14 @@
         <tbody>
           <tr>
             <td>
+              <a href="commands/AverageCell.html">AverageCell</a>
+            </td>
+            <td>The AverageCell command computes the average unit cell of a constant pressure simulation, and
+              can save a structure with this cell.
+            </td>
+          </tr>
+          <tr>
+            <td>
               <a href="commands/Density.html">Density</a>
             </td>
             <td>The Density command calculates the mean system density for single topology systems.

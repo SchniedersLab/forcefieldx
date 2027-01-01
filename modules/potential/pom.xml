@@ -31,6 +31,7 @@
           <arguments>
             <argument>-f</argument>
             <argument>--outdir=${project.parent.basedir}/src/site/asciidoc/commands</argument>
+            <argument>ffx.potential.commands.AverageCell</argument>
             <argument>ffx.potential.commands.Biotype</argument>
             <argument>ffx.potential.commands.Cart2Frac</argument>
             <argument>ffx.potential.commands.ChainBreaks</argument>

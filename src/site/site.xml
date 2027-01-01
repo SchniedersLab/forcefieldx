@@ -100,6 +100,7 @@
       <item name="Introduction" href="/manual.html"/>
       <item name="Commands" href="/commands.html" collapse="true">
         <item name="Energy and Structure Analysis" href="/commands-energy.html" collapse="true">
+          <item name="AverageCell" href="/commands/AverageCell.html"/>
           <item name="Density" href="/commands/Density.html"/>
           <item name="Energy" href="/commands/Energy.html"/>
           <item name="FeatureMap" href="/commands/FeatureMap.html"/>
