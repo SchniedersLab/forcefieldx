@@ -191,6 +191,34 @@ public class MBARAnalysisTest extends FFXTest {
     }
   }
 
+  /**
+   * Another zero of energy for one end state, as for a machine learning potential, only changes the free energy
+   * difference by this constant.
+   */
+  @Test
+  public void testEnergyOffset() {
+    double offset = -3.0e6;
+    int[] n = {100, 100, 100, 100, 100};
+    for (SeedType seed : new SeedType[] {SeedType.BAR, SeedType.ZWANZIG}) {
+      double[][][] energies = sample(LAMBDAS, n, 1, 6);
+      MultistateBennettAcceptanceRatio expected = new MBARAnalysis(LAMBDAS, energies, temperatures(LAMBDAS.length),
+          1.0e-7, seed).estimateFromAll();
+      double[][][] shifted = sample(LAMBDAS, n, 1, 6);
+      for (double[][] state : shifted) {
+        for (int i = 0; i < LAMBDAS.length; i++) {
+          for (int j = 0; j < state[i].length; j++) {
+            state[i][j] += LAMBDAS[i] * offset;
+          }
+        }
+      }
+      MultistateBennettAcceptanceRatio mbar = new MBARAnalysis(LAMBDAS, shifted, temperatures(LAMBDAS.length),
+          1.0e-7, seed).estimateFromAll();
+      assertEquals(expected.getTotalFreeEnergyDifference() + offset, mbar.getTotalFreeEnergyDifference(), 1.0e-5);
+      assertEquals(expected.getTotalFEDifferenceUncertainty(), mbar.getTotalFEDifferenceUncertainty(), 1.0e-5);
+      assertEquals(MBARAnalysis.smallestOverlap(expected), MBARAnalysis.smallestOverlap(mbar), 1.0e-5);
+    }
+  }
+
   private static MBARAnalysis analysis(MBARFilter filter) {
     return filter.getAnalysis(SeedType.ZEROS, 1.0e-7);
   }

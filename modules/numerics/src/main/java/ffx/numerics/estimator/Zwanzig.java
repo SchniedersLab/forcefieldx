@@ -46,6 +46,7 @@ import static ffx.numerics.estimator.EstimateBootstrapper.getBootstrapIndices;
 import static ffx.utilities.Constants.R;
 import static java.lang.Double.isInfinite;
 import static java.lang.Double.isNaN;
+import static java.lang.Math.min;
 import static java.lang.String.format;
 import static java.util.Arrays.copyOf;
 import static org.apache.commons.math3.util.FastMath.exp;
@@ -171,13 +172,20 @@ public class Zwanzig extends SequentialEstimator implements BootstrappableEstima
       // With no iteration-to-convergence, generating a fresh random index is OK.
       int[] sampleIndices = randomSamples ? getBootstrapIndices(numSamples, random) : IntStream.range(0, numSamples).toArray();
 
+      // The exponentials overflow if the zero of energy differs between the states, for example for a force field and
+      // a machine learning potential. Leave out the smallest difference, and add it to the free energy at the end.
+      double minimum = Double.POSITIVE_INFINITY;
+      for (int index : sampleIndices) {
+        minimum = min(minimum, perturbedEnergy[index] - referenceEnergy[index]);
+      }
+
       double boltzmannFactorSum = 0.0;
       double weightedMeanEnergy = 0.0;
       double meanEnergy = 0.0;
       for (int j = 0; j < numSamples; j++) {
         int index = sampleIndices[j];
         final double dE = perturbedEnergy[index] - referenceEnergy[index];
-        final double weight = exp(-beta * dE);
+        final double weight = exp(-beta * (dE - minimum));
         boltzmannFactorSum += weight;
         if (forwards) {
           meanEnergy += referenceEnergy[index];
@@ -188,7 +196,7 @@ public class Zwanzig extends SequentialEstimator implements BootstrappableEstima
         }
       }
       meanEnergy = meanEnergy / numSamples;
-      double dG = -sign * kT * log(boltzmannFactorSum / numSamples);
+      double dG = sign * (minimum - kT * log(boltzmannFactorSum / numSamples));
 
       if (isNaN(dG) || isInfinite(dG)) {
         logger.severe(format(" Change in free energy (%9.4f) for window (%2d of %2d) failed. " +
