@@ -179,17 +179,28 @@ public class ParticleMeshEwald implements LambdaInterface {
           """)
   private final double poleps;
   /**
-   * Fall back to SOR to converge induced dipoles if the preconditioned CG solver fails.
-   * The SOR parameter used is conservative (0.65), but should succeed.
+   * Fall back to SOR to converge induced dipoles if the SCF solver fails.
    */
+  @FFXProperty(name = "sor-scf-fallback", clazz = Boolean.class, propertyGroup = ElectrostaticsFunctionalForm,
+      defaultValue = "true", description = """
+          If the induced dipoles do not converge, try again beginning from the direct induced dipoles
+          using successive over-relaxation (SOR) with a conservative parameter of 0.65, and then 0.20.
+          """)
   private final boolean sorFallback;
   /**
-   * The SOR parameter is conservative (0.65) to handle unstable atomic configurations.
+   * The SOR parameters to try in this order if the SCF fails.
    */
-  private final double sorFallBackPolarSOR = 0.65;
+  private static final double[] SOR_FALLBACK_PARAMETERS = {0.65, 0.20};
   /**
-   * Fall back to Direct polarization if the SCF fails.
+   * Fall back to direct polarization if the SCF fails (after the SOR fallback, if it is in use).
    */
+  @FFXProperty(name = "direct-scf-fallback", clazz = Boolean.class, propertyGroup = ElectrostaticsFunctionalForm,
+      defaultValue = "false", description = """
+          If the induced dipoles do not converge, including the SOR fallback if it is in use, use the direct
+          polarization energy and forces instead. This changes the potential energy function for
+          that structure, and is intended for rotamer optimization, where rotamers may clash.
+          The default is to stop with an error.
+          """)
   private final boolean directFallback;
 
   /**
@@ -566,8 +577,8 @@ public class ParticleMeshEwald implements LambdaInterface {
 
     // Fall back to SOR. SOR will produce converged induced dipoles, but generally less efficient than CG.
     sorFallback = forceField.getBoolean("SOR_SCF_FALLBACK", true);
-    // Fall back to the direct polarization if the SOR fallback option is turned off.
-    directFallback = forceField.getBoolean("DIRECT_SCF_FALLBACK", !sorFallback);
+    // Fall back to direct polarization only if requested, because this changes the potential energy function.
+    directFallback = forceField.getBoolean("DIRECT_SCF_FALLBACK", false);
 
     // Define how force arrays will be accumulated.
     String value = forceField.getString("ARRAY_REDUCTION", "MULTI");
@@ -1687,19 +1698,21 @@ public class ParticleMeshEwald implements LambdaInterface {
     boolean gkBack = generalizedKirkwoodTerm;
     generalizedKirkwoodTerm = false;
 
-    // If we are disappearing the entire system (i.e. a small crystal) then
-    // the energy of this step is 0, and we can skip it.
-    double energy;
-    if (skip) {
-      energy = permanentMultipoleEnergy + polarizationEnergy + solvationEnergy;
-    } else {
-      energy = computeEnergy(false);
-      Arrays.fill(use, true);
+    try {
+      // If we are disappearing the entire system (i.e. a small crystal) then
+      // the energy of this step is 0, and we can skip it.
+      if (skip) {
+        return permanentMultipoleEnergy + polarizationEnergy + solvationEnergy;
+      }
+      try {
+        return computeEnergy(false);
+      } finally {
+        Arrays.fill(use, true);
+      }
+    } finally {
+      // Revert to the saved parameters, also if the SCF fails.
+      generalizedKirkwoodTerm = gkBack;
     }
-
-    generalizedKirkwoodTerm = gkBack;
-
-    return energy;
   }
 
   /**
@@ -1774,25 +1787,25 @@ public class ParticleMeshEwald implements LambdaInterface {
       generalizedKirkwoodTerm = false;
     }
 
-    double energy = computeEnergy(false);
+    try {
+      return computeEnergy(false);
+    } finally {
+      // Revert to the saved parameters, also if the SCF fails.
+      ewaldParameters.setEwaldParameters(offBack, aewaldBack);
+      neighborLists = listsBack;
+      crystal = crystalBack;
+      nSymm = nSymmBack;
+      permanentSchedule = permanentScheduleBack;
+      realSpaceNeighborParameters.realSpaceSchedule = ewaldScheduleBack;
+      realSpaceNeighborParameters.realSpaceRanges = rangesBack;
+      alchemicalParameters.lAlpha = lAlphaBack;
+      alchemicalParameters.dlAlpha = dlAlphaBack;
+      alchemicalParameters.d2lAlpha = d2lAlphaBack;
+      generalizedKirkwoodTerm = gkBack;
+      scfAlgorithm = scfBack;
 
-    // Revert to the saved parameters.
-    ewaldParameters.setEwaldParameters(offBack, aewaldBack);
-    neighborLists = listsBack;
-    crystal = crystalBack;
-    nSymm = nSymmBack;
-    permanentSchedule = permanentScheduleBack;
-    realSpaceNeighborParameters.realSpaceSchedule = ewaldScheduleBack;
-    realSpaceNeighborParameters.realSpaceRanges = rangesBack;
-    alchemicalParameters.lAlpha = lAlphaBack;
-    alchemicalParameters.dlAlpha = dlAlphaBack;
-    alchemicalParameters.d2lAlpha = d2lAlphaBack;
-    generalizedKirkwoodTerm = gkBack;
-    scfAlgorithm = scfBack;
-
-    fill(use, true);
-
-    return energy;
+      fill(use, true);
+    }
   }
 
   /**
@@ -1847,25 +1860,25 @@ public class ParticleMeshEwald implements LambdaInterface {
     scfAlgorithm = SOR;
     generalizedKirkwoodTerm = false;
 
-    double energy = computeEnergy(false);
+    try {
+      return computeEnergy(false);
+    } finally {
+      // Revert to the saved parameters, also if the SCF fails.
+      ewaldParameters.setEwaldParameters(offBack, aewaldBack);
+      neighborLists = listsBack;
+      crystal = crystalBack;
+      nSymm = nSymmBack;
+      permanentSchedule = permanentScheduleBack;
+      realSpaceNeighborParameters.realSpaceSchedule = ewaldScheduleBack;
+      realSpaceNeighborParameters.realSpaceRanges = rangesBack;
+      alchemicalParameters.lAlpha = lAlphaBack;
+      alchemicalParameters.dlAlpha = dlAlphaBack;
+      alchemicalParameters.d2lAlpha = d2lAlphaBack;
+      generalizedKirkwoodTerm = gkBack;
+      scfAlgorithm = scfBack;
 
-    // Revert to the saved parameters.
-    ewaldParameters.setEwaldParameters(offBack, aewaldBack);
-    neighborLists = listsBack;
-    crystal = crystalBack;
-    nSymm = nSymmBack;
-    permanentSchedule = permanentScheduleBack;
-    realSpaceNeighborParameters.realSpaceSchedule = ewaldScheduleBack;
-    realSpaceNeighborParameters.realSpaceRanges = rangesBack;
-    alchemicalParameters.lAlpha = lAlphaBack;
-    alchemicalParameters.dlAlpha = dlAlphaBack;
-    alchemicalParameters.d2lAlpha = d2lAlphaBack;
-    generalizedKirkwoodTerm = gkBack;
-    scfAlgorithm = scfBack;
-
-    fill(use, true);
-
-    return energy;
+      fill(use, true);
+    }
   }
 
   /**
@@ -1875,6 +1888,23 @@ public class ParticleMeshEwald implements LambdaInterface {
    * @return return the total electrostatic energy (permanent + polarization).
    */
   private double computeEnergy(boolean print) {
+    Polarization requestedPolarization = polarization;
+    try {
+      return computeElectrostatics(print);
+    } finally {
+      // The polarization model is changed to direct if the SCF fails and the direct fallback is in use.
+      polarization = requestedPolarization;
+    }
+  }
+
+  /**
+   * Calculate the PME electrostatic energy for a Lambda state. If the SCF fails and the direct
+   * fallback is in use, the polarization model is left as direct.
+   *
+   * @param print If <code>true</code>, extra logging is enabled.
+   * @return return the total electrostatic energy (permanent + polarization).
+   */
+  private double computeElectrostatics(boolean print) {
     // Find the permanent multipole potential, field, etc.
     permanentMultipoleField();
 
@@ -1888,41 +1918,34 @@ public class ParticleMeshEwald implements LambdaInterface {
 
     // Do the self-consistent field calculation.
     if (polarization != Polarization.NONE && alchemicalParameters.doPolarization) {
-      // Compute vacuum dipole moments.
-      if (generalizedKirkwoodTerm) {
-        generalizedKirkwoodTerm = false;
-        // Run the vacuum SCF.
-        selfConsistentField(logger.isLoggable(Level.FINE));
-        // Store vacuum dipole moments
-        saveInducedDipolesToVacuumDipoles();
-
-        generalizedKirkwoodTerm = true;
-        // Load the permanent multipole field.
+      Polarization requestedPolarization = polarization;
+      computeInducedDipoles();
+      if (generalizedKirkwoodTerm && polarization != requestedPolarization) {
+        // The direct fallback was used for the vacuum or for the solvated dipoles (or both).
+        // Use direct polarization for both, so that the solvation energy is their difference for one model.
         permanentMultipoleField();
+        computeInducedDipoles();
       }
-
-      // Compute induced dipoles.
-      selfConsistentField(logger.isLoggable(Level.FINE));
 
       if (esvTerm && polarization != Polarization.NONE) {
         for (int i = 0; i < nAtoms; i++) {
           if (extendedSystem.isTitrating(i)
               && (extendedSystem.isTitratingHydrogen(i) || extendedSystem.isTitratingHeavy(i))) {
-            double dx = field.getX(i);
-            double dy = field.getY(i);
-            double dz = field.getZ(i);
-            double dxCR = fieldCR.getX(i);
-            double dyCR = fieldCR.getY(i);
-            double dzCR = fieldCR.getZ(i);
-            // Add back permanent multipole field to total field for extended system derivatives
-            // if mutual polarization is used
+            double dx = directField[i][0];
+            double dy = directField[i][1];
+            double dz = directField[i][2];
+            double dxCR = directFieldCR[i][0];
+            double dyCR = directFieldCR[i][1];
+            double dzCR = directFieldCR[i][2];
+            // Add the field of the induced dipoles to the permanent multipole field for extended
+            // system derivatives if mutual polarization is used.
             if (polarization == Polarization.MUTUAL) {
-              dx += directField[i][0];
-              dy += directField[i][1];
-              dz += directField[i][2];
-              dxCR += directFieldCR[i][0];
-              dyCR += directFieldCR[i][1];
-              dzCR += directFieldCR[i][2];
+              dx += field.getX(i);
+              dy += field.getY(i);
+              dz += field.getZ(i);
+              dxCR += fieldCR.getX(i);
+              dyCR += fieldCR.getY(i);
+              dzCR += fieldCR.getZ(i);
             }
             double fix = dx * dPolardTitrationESV[i] * dxCR;
             double fiy = dy * dPolardTitrationESV[i] * dyCR;
@@ -2248,7 +2271,37 @@ public class ParticleMeshEwald implements LambdaInterface {
   }
 
   /**
+   * Compute the induced dipoles. With GK, the vacuum induced dipoles are computed first.
+   */
+  private void computeInducedDipoles() {
+    // Compute vacuum dipole moments.
+    if (generalizedKirkwoodTerm) {
+      generalizedKirkwoodTerm = false;
+      try {
+        // Run the vacuum SCF.
+        selfConsistentField(logger.isLoggable(Level.FINE));
+      } finally {
+        generalizedKirkwoodTerm = true;
+      }
+      // Store vacuum dipole moments
+      saveInducedDipolesToVacuumDipoles();
+
+      // Load the permanent multipole field.
+      permanentMultipoleField();
+    }
+
+    // Compute induced dipoles.
+    selfConsistentField(logger.isLoggable(Level.FINE));
+  }
+
+  /**
    * Apply the selected polarization model (NONE, Direct or Mutual).
+   * <p>
+   * If the SCF fails, the fallback methods are tried. If direct induced dipoles are used
+   * in the end, then the polarization model is changed to direct, so that the energy and forces
+   * are consistent. The caller must restore it.
+   *
+   * @throws EnergyException If the SCF fails and direct polarization is not allowed as a fallback.
    */
   private int selfConsistentField(boolean print) {
     if (polarization == Polarization.NONE) {
@@ -2290,6 +2343,7 @@ public class ParticleMeshEwald implements LambdaInterface {
     expandInducedDipoles();
 
     // Converge the self-consistent field.
+    EnergyException failure;
     try {
       return switch (scfAlgorithm) {
         case SOR -> scfBySOR(print, startTime);
@@ -2305,30 +2359,57 @@ public class ParticleMeshEwald implements LambdaInterface {
       };
     } catch (EnergyException ex) {
       logger.warning(ex.toString());
-      if (sorFallback) {
-        // Converge induced dipoles using a conservative SOR iteration.
-        SCFAlgorithm currentSCFAlgorithm = scfAlgorithm;
-        scfAlgorithm = SOR;
-        double currentPolarSOR = sorRegion.getPolarSOR();
-        // Use a conservative SOR convergence parameter to overcome the failure of CG.
-        sorRegion.setPolarSOR(sorFallBackPolarSOR);
-        int ret = selfConsistentField(print);
-        // Revert the SCF algorithm and SOR parameter.
-        scfAlgorithm = currentSCFAlgorithm;
+      failure = ex;
+    }
+
+    if (sorFallback) {
+      // Converge induced dipoles using a conservative SOR iteration.
+      double currentPolarSOR = sorRegion.getPolarSOR();
+      try {
+        for (double polarSOR : SOR_FALLBACK_PARAMETERS) {
+          if (scfAlgorithm == SOR && polarSOR >= currentPolarSOR) {
+            // This is not more conservative than the SOR iteration that failed.
+            continue;
+          }
+          sorRegion.setPolarSOR(polarSOR);
+          loadDirectDipoles();
+          try {
+            int cycles = scfBySOR(print, startTime);
+            logger.info(format(
+                " SOR induced dipoles computed due to SCF failure (SOR parameter %4.2f).", polarSOR));
+            return cycles;
+          } catch (EnergyException ex) {
+            logger.warning(ex.toString());
+            failure = ex;
+          }
+        }
+      } finally {
+        // Revert the SOR parameter.
         sorRegion.setPolarSOR(currentPolarSOR);
-        logger.info(" SOR induced dipoles computed due to SCF failure.");
-        return ret;
-      } else if (directFallback) {
-        // Use direct induced dipoles.
-        polarization = Polarization.DIRECT;
-        int ret = selfConsistentField(print);
-        polarization = Polarization.MUTUAL;
-        logger.info(" Direct induced dipoles computed due to SCF failure.");
-        return ret;
-      } else {
-        throw ex;
       }
     }
+
+    if (directFallback) {
+      // Use direct induced dipoles, and also the direct polarization forces.
+      polarization = Polarization.DIRECT;
+      loadDirectDipoles();
+      logger.info(" Direct induced dipoles computed due to SCF failure.");
+      return 0;
+    }
+
+    throw failure;
+  }
+
+  /**
+   * Set the induced dipoles to the direct induced dipoles. They must not be computed again after an
+   * SCF cycle, because the permanent field has then been replaced by the field of the induced dipoles.
+   */
+  private void loadDirectDipoles() {
+    for (int i = 0; i < nAtoms; i++) {
+      arraycopy(directDipole[i], 0, inducedDipole[0][i], 0, 3);
+      arraycopy(directDipoleCR[i], 0, inducedDipoleCR[0][i], 0, 3);
+    }
+    expandInducedDipoles();
   }
 
   /**
@@ -2395,8 +2476,8 @@ public class ParticleMeshEwald implements LambdaInterface {
         sb.append(format(" %4d     %15.10f %7.4f\n", completedSCFCycles, eps, cycleTime * NS2SEC));
       }
 
-      // If the RMS Debye change increases, fail the SCF process.
-      if (eps > previousEps) {
+      // If the RMS Debye change increases (or is undefined), fail the SCF process.
+      if (eps > previousEps || Double.isNaN(eps)) {
         if (sb != null) {
           logger.warning(sb.toString());
         }

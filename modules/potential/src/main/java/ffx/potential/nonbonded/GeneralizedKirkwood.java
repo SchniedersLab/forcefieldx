@@ -114,10 +114,6 @@ public class GeneralizedKirkwood implements LambdaInterface {
    */
   private final ForceField forceField;
   /**
-   * Treatment of polarization.
-   */
-  private final Polarization polarization;
-  /**
    * Particle mesh Ewald instance, which contains variables such as expanded coordinates and
    * multipoles in the global frame that GK uses.
    */
@@ -606,7 +602,6 @@ public class GeneralizedKirkwood implements LambdaInterface {
     this.cutoff = gkCutoff;
     nAtoms = atoms.length;
     maxNumAtoms = nAtoms;
-    polarization = particleMeshEwald.polarization;
 
     // Read in the value of electric conversion factor.
     electric = forceField.getDouble("ELECTRIC", Constants.DEFAULT_ELECTRIC);
@@ -857,7 +852,7 @@ public class GeneralizedKirkwood implements LambdaInterface {
       bornGradRegion = null;
     }
     boolean gkQI = forceField.getBoolean("GK_QI", false);
-    gkEnergyRegion = new GKEnergyRegion(threadCount, polarization, nonPolarModel, surfaceTension,
+    gkEnergyRegion = new GKEnergyRegion(threadCount, nonPolarModel, surfaceTension,
         probe, electric, soluteDielectric, solventDielectric, gkc, gkQI);
 
     if (gkQI) {
@@ -1475,6 +1470,8 @@ public class GeneralizedKirkwood implements LambdaInterface {
           baseRadius,
           born,
           gradient,
+          // PME may have changed from mutual to direct polarization if the SCF failed.
+          particleMeshEwald.getPolarizationType(),
           parallelTeam,
           grad,
           torque,

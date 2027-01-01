@@ -102,7 +102,7 @@ public class GKEnergyRegion extends ParallelRegion {
   /**
    * Treatment of polarization.
    */
-  protected final Polarization polarization;
+  protected Polarization polarization;
   protected final NonPolarModel nonPolarModel;
 
   private final double soluteDielectric;
@@ -213,7 +213,7 @@ public class GKEnergyRegion extends ParallelRegion {
 
 
   public GKEnergyRegion(
-      int nt, Polarization polarization, NonPolarModel nonPolarModel,
+      int nt, NonPolarModel nonPolarModel,
       double surfaceTension, double probe, double electric,
       double soluteDieletric, double solventDieletric, double gkc, boolean gkQI) {
 
@@ -225,7 +225,6 @@ public class GKEnergyRegion extends ParallelRegion {
     fq = cn(2, soluteDieletric, solventDieletric);
     this.gkc = gkc;
 
-    this.polarization = polarization;
     this.nonPolarModel = nonPolarModel;
     this.surfaceTension = surfaceTension;
     this.probe = probe;
@@ -282,6 +281,7 @@ public class GKEnergyRegion extends ParallelRegion {
       double[] baseRadius,
       double[] born,
       boolean gradient,
+      Polarization polarization,
       ParallelTeam parallelTeam,
       AtomicDoubleArray3D grad,
       AtomicDoubleArray3D torque,
@@ -299,6 +299,7 @@ public class GKEnergyRegion extends ParallelRegion {
     this.baseRadius = baseRadius;
     this.born = born;
     this.gradient = gradient;
+    this.polarization = polarization;
     // Output
     this.grad = grad;
     this.torque = torque;

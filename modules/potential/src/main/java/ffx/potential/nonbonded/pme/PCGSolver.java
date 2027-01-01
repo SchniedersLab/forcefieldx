@@ -550,8 +550,8 @@ public class PCGSolver {
         sb.append(format(" %4d     %15.10f %7.4f\n", completedSCFCycles, eps, cycleTime * Constants.NS2SEC));
       }
 
-      // If the RMS Debye change increases, fail the SCF process.
-      if (eps > previousEps) {
+      // If the RMS Debye change increases (or is undefined), fail the SCF process.
+      if (eps > previousEps || Double.isNaN(eps)) {
         if (sb != null) {
           logger.warning(sb.toString());
         }
