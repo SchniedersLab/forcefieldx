@@ -988,7 +988,6 @@
                 <configuration>
                   <packages>
                     <package>numpy==2.2.4</package>
-                    <package>torch==2.7.0</package>
                   </packages>
                   <externalDirectory>
                     ${project.basedir}/python-resources
