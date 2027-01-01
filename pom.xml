@@ -971,6 +971,47 @@
     </pluginRepository>
   </pluginRepositories>
   <profiles>
+    <!-- The tests named OpenMMFFM*Test load the OpenMM libraries in FFX_OPENMM_LIB_DIR, and all other tests load those
+         of the JNA backend. Both in one process can end with "double free or corruption" on Linux, because the two
+         copies share global C++ objects. If the variable is set, use a separate process for each group. -->
+    <profile>
+      <id>openmm-ffm-tests</id>
+      <activation>
+        <property>
+          <name>env.FFX_OPENMM_LIB_DIR</name>
+        </property>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-test</id>
+                <configuration>
+                  <excludes>
+                    <exclude>**/ParentEnergyTest</exclude>
+                    <exclude>**/OpenMMFFM*Test.java</exclude>
+                  </excludes>
+                </configuration>
+              </execution>
+              <execution>
+                <id>openmm-ffm-tests</id>
+                <phase>test</phase>
+                <goals>
+                  <goal>test</goal>
+                </goals>
+                <configuration>
+                  <includes>
+                    <include>**/OpenMMFFM*Test.java</include>
+                  </includes>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <profile>
       <id>python</id>
       <activation>
@@ -1033,7 +1074,7 @@
     <dependencyDetails>false</dependencyDetails>
     <deploy.version>3.2.0</deploy.version>
     <djl.version>0.41.0</djl.version>
-    <enforcer.version>3.7.0</enforcer.version>
+    <enforcer.version>3.8.0</enforcer.version>
     <exec.version>3.8.0</exec.version>
     <failIfNoTests>false</failIfNoTests>
     <fastutil.version>8.5.12</fastutil.version>
@@ -1096,7 +1137,7 @@
     <versions.version>2.26.0</versions.version>
     <!-- Default locations for deploying the website (can be over-ridden by settings.xml) -->
     <website.repo>file:website</website.repo>
-    <wrapper.version>3.4.0</wrapper.version>
+    <wrapper.version>3.4.1</wrapper.version>
   </properties>
   <reporting>
     <plugins>
